@@ -19,6 +19,8 @@ object ForgixRoutes {
     const val MODULE_DETAIL = "module/{moduleId}"
     const val FILE_MANAGER = "file_manager?treeUri={treeUri}&workspaceId={workspaceId}"
     const val INSPECTOR = "inspector?uri={uri}&tab={tab}"
+    const val ARCHIVE_FORGE = "archiveforge?uri={uri}"
+    const val FIRMWARE_FORGE = "firmwareforge?uri={uri}"
 
     fun settingsDetail(section: SettingsSection): String = "settings/${section.key}"
     fun moduleDetail(id: ModuleId): String = "module/${id.routeKey}"
@@ -32,4 +34,10 @@ object ForgixRoutes {
 
     fun inspector(uriString: String, tab: String = "overview"): String =
         "inspector?uri=${Uri.encode(uriString)}&tab=${Uri.encode(tab)}"
+
+    fun archiveForge(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "archiveforge" else "archiveforge?uri=${Uri.encode(uriString)}"
+
+    fun firmwareForge(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "firmwareforge" else "firmwareforge?uri=${Uri.encode(uriString)}"
 }

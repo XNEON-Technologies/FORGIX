@@ -46,8 +46,10 @@ import com.xneon.forgix.core.model.SettingsSection
 import com.xneon.forgix.core.model.TaskStatus
 import com.xneon.forgix.ui.screens.AboutScreen
 import com.xneon.forgix.ui.screens.ActivityScreen
+import com.xneon.forgix.ui.screens.ArchiveForgeScreen
 import com.xneon.forgix.ui.screens.FileInspectorScreen
 import com.xneon.forgix.ui.screens.FileManagerScreen
+import com.xneon.forgix.ui.screens.FirmwareForgeScreen
 import com.xneon.forgix.ui.screens.FormatsReferenceScreen
 import com.xneon.forgix.ui.screens.GlobalSearchScreen
 import com.xneon.forgix.ui.screens.HomeDashboardScreen
@@ -212,7 +214,7 @@ fun ForgixAppRoot(
                         globalFilePicker.launch(arrayOf("*/*"))
                     },
                     onOpenFirmwareModule = {
-                        navController.navigate(ForgixRoutes.moduleDetail(ModuleId.FIRMWAREFORGE))
+                        navController.navigate(ForgixRoutes.firmwareForge())
                     },
                     onOpenWorkspace = { navigateTopLevel(ForgixRoutes.WORKSPACE) },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
@@ -220,10 +222,11 @@ fun ForgixAppRoot(
                     onOpenSettings = { navigateTopLevel(ForgixRoutes.SETTINGS) },
                     onOpenAllTools = { navigateTopLevel(ForgixRoutes.TOOLS) },
                     onOpenModule = { id ->
-                        if (id == ModuleId.ROMWORKSPACE) {
-                            navigateTopLevel(ForgixRoutes.WORKSPACE)
-                        } else {
-                            navController.navigate(ForgixRoutes.moduleDetail(id))
+                        when (id) {
+                            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
+                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
+                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
+                            else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
                     onOpenRecentFile = { record ->
@@ -244,10 +247,11 @@ fun ForgixAppRoot(
             composable(ForgixRoutes.TOOLS) {
                 ToolsScreen(
                     onOpenModule = { id ->
-                        if (id == ModuleId.ROMWORKSPACE) {
-                            navigateTopLevel(ForgixRoutes.WORKSPACE)
-                        } else {
-                            navController.navigate(ForgixRoutes.moduleDetail(id))
+                        when (id) {
+                            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
+                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
+                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
+                            else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
                     onOpenFormatsReference = { navController.navigate(ForgixRoutes.FORMATS) },
@@ -415,8 +419,52 @@ fun ForgixAppRoot(
                     initialTab = tab,
                     recentFiles = recentDomain,
                     onBack = { navController.popBackStack() },
-                    onOpenModule = { id -> navController.navigate(ForgixRoutes.moduleDetail(id)) },
+                    onOpenModule = { id ->
+                        when (id) {
+                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge(uri))
+                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge(uri))
+                            else -> navController.navigate(ForgixRoutes.moduleDetail(id))
+                        }
+                    },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.ARCHIVE_FORGE,
+                arguments = listOf(
+                    navArgument("uri") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { entry ->
+                ArchiveForgeScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.FIRMWARE_FORGE,
+                arguments = listOf(
+                    navArgument("uri") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { entry ->
+                FirmwareForgeScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenHexViewer = { targetUri ->
+                        navController.navigate(ForgixRoutes.inspector(targetUri, "hex"))
+                    }
                 )
             }
         }

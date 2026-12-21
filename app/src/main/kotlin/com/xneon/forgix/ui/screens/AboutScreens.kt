@@ -220,6 +220,10 @@ private val openSourceLibraries = listOf(
     LibraryNotice("AndroidX Room", "Apache 2.0", "Local SQLite persistence for tasks, recent files, and workspaces."),
     LibraryNotice("AndroidX WorkManager", "Apache 2.0", "Background scheduling for automatic temp-file cleanup."),
     LibraryNotice("AndroidX DocumentFile & Core KTX", "Apache 2.0", "Storage Access Framework utilities and Android platform extensions."),
+    LibraryNotice("Apache Commons Compress (1.27.1)", "Apache 2.0", "Streaming archive browsing, extraction, and ZIP creation."),
+    LibraryNotice("XZ for Java (1.10)", "Public Domain / 0BSD", "XZ and 7-Zip LZMA2 decompression backend."),
+    LibraryNotice("Google Brotli Decoder (0.1.2)", "MIT", "Pure-Java Brotli stream decompression."),
+    LibraryNotice("zstd-jni (1.5.6-6)", "BSD 2-Clause", "Zstandard native compression/decompression binding for ARM64."),
     LibraryNotice("JUnit 4", "EPL 1.0", "JVM unit testing framework.")
 )
 

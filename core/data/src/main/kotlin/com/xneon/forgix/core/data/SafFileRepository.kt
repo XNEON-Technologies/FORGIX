@@ -277,6 +277,118 @@ class SafFileRepository(private val context: Context) {
         }
     }
 
+    fun openInputStream(uri: Uri): java.io.InputStream =
+        resolver.openInputStream(uri) ?: throw IOException("Unable to open input stream.")
+
+    fun openOutputStream(uri: Uri): java.io.OutputStream =
+        resolver.openOutputStream(uri) ?: throw IOException("Unable to open output stream.")
+
+    fun queryBasicMeta(uri: Uri): Pair<String, Long> {
+        val m = queryDocumentMeta(uri)
+        return m.name to maxOf(0L, m.sizeBytes)
+    }
+
+    suspend fun stageUriToTempFile(uri: Uri, tempDir: java.io.File, prefix: String = "forgix_"): java.io.File =
+        withContext(Dispatchers.IO) {
+            tempDir.mkdirs()
+            val (name, _) = queryBasicMeta(uri)
+            val ext = name.substringAfterLast('.', "tmp").take(12)
+            val tempFile = java.io.File.createTempFile(prefix, ".$ext", tempDir)
+            try {
+                openInputStream(uri).use { input ->
+                    tempFile.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                        }
+                    }
+                }
+                tempFile
+            } catch (t: Throwable) {
+                tempFile.delete()
+                throw t
+            }
+        }
+
+    suspend fun ensureSubDirectory(
+        treeRootUri: Uri,
+        parentDocUri: Uri,
+        relativeDirPath: String
+    ): Uri = withContext(Dispatchers.IO) {
+        val segments = relativeDirPath.replace('\\', '/').split('/').filter { it.isNotBlank() && it != "." && it != ".." }
+        var current = parentDocUri
+        for (seg in segments) {
+            val existing = listChildrenFromDocument(treeRootUri, current)
+                .firstOrNull { it.isDirectory && it.name == seg }
+            current = if (existing != null) {
+                Uri.parse(existing.uriString)
+            } else {
+                DocumentsContract.createDocument(resolver, current, DocumentsContract.Document.MIME_TYPE_DIR, seg)
+                    ?: throw IOException("Unable to create subfolder \"$seg\".")
+            }
+        }
+        current
+    }
+
+    suspend fun writeStreamToRelativePath(
+        treeRootUri: Uri,
+        baseDirDocUri: Uri,
+        relativePath: String,
+        input: java.io.InputStream,
+        mimeType: String = "application/octet-stream",
+        onProgress: suspend (Long) -> Unit = {}
+    ): Long = withContext(Dispatchers.IO) {
+        val clean = relativePath.replace('\\', '/').trim('/')
+        val parentRel = clean.substringBeforeLast('/', "")
+        val fileName = clean.substringAfterLast('/')
+        val parentDoc = if (parentRel.isEmpty()) baseDirDocUri else ensureSubDirectory(treeRootUri, baseDirDocUri, parentRel)
+        val existingNames = listChildrenFromDocument(treeRootUri, parentDoc).map { it.name }.toSet()
+        val safeName = ensureNonCollidingName(fileName, existingNames)
+        val targetUri = DocumentsContract.createDocument(resolver, parentDoc, mimeType, safeName)
+            ?: throw IOException("Unable to create file \"$safeName\".")
+
+        var total = 0L
+        try {
+            openOutputStream(targetUri).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var lastReport = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                    if (total - lastReport >= 256 * 1024L) {
+                        onProgress(total)
+                        lastReport = total
+                    }
+                }
+                out.flush()
+            }
+            onProgress(total)
+            total
+        } catch (t: Throwable) {
+            runCatching { DocumentsContract.deleteDocument(resolver, targetUri) }
+            throw t
+        }
+    }
+
+    suspend fun createOutputFileNonColliding(
+        treeRootUri: Uri,
+        parentDocUri: Uri,
+        desiredName: String,
+        mimeType: String = "application/octet-stream"
+    ): Pair<Uri, String> = withContext(Dispatchers.IO) {
+        val existingNames = listChildrenFromDocument(treeRootUri, parentDocUri).map { it.name }.toSet()
+        val safeName = ensureNonCollidingName(desiredName, existingNames)
+        val uri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
+            ?: throw IOException("Could not create output file \"$safeName\".")
+        uri to safeName
+    }
+
     private fun ensureNonCollidingName(desiredName: String, existingNames: Set<String>): String {
         if (desiredName !in existingNames) return desiredName
         val dot = desiredName.lastIndexOf('.')

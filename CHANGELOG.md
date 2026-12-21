@@ -2,6 +2,16 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [0.2.0-alpha] — Phase 2 (ArchiveForge & FirmwareForge)
+
+### Added
+- **ArchiveForge** (`AVAILABLE`): Streaming browse, selective/full extraction, and text preview for `ZIP`, `TAR`, `TAR.GZ`, `TAR.XZ`, `TAR.BZ2`, `TAR.ZST`, `GZIP`, `XZ`, `BZIP2`, `Brotli`, `ZSTD`, `LZ4` (framed), and `7Z`. Includes multi-file ZIP archive creation (compression levels 0–9) with SHA-256 verification.
+- Archive security hardening: Zip-Slip/path traversal rejection, absolute/drive-letter blocking, symlink/special entry skipping, and configurable entry/size/compression-ratio bomb guards.
+- **FirmwareForge** (`AVAILABLE`): Bounds-validated structural parsers for DTB (header, memory reserve map, node tree, properties, string table), DTBO (table header, per-entry bounds and FDT magic check), ELF32/ELF64 (program headers, section headers, `.shstrtab`, `.symtab`/`.dynsym` symbols), and MBN (ELF-wrapped hash segment + legacy v3–v7 heuristic variants).
+- Integrated `ArchiveForgeScreen` and `FirmwareForgeScreen` wired directly from Home, Tools, and File Inspector.
+- Dependencies added: Apache Commons Compress `1.27.1`, XZ for Java `1.10`, Brotli decoder `0.1.2`, `zstd-jni` `1.5.6-6`.
+- Unit test suites `ArchiveEngineTest` and `FirmwareParsersTest` covering round-trips, Zip-Slip rejection, archive bomb limits, malformed/truncated inputs, and out-of-bounds checks.
+
 ## [0.1.0-alpha] — Phase 1 Foundation
 
 ### Added

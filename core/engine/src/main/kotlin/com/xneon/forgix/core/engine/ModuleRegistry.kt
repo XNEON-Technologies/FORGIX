@@ -78,32 +78,35 @@ object ModuleRegistry {
         EngineeringModuleDescriptor(
             id = ModuleId.FIRMWAREFORGE,
             name = "FirmwareForge",
-            shortDescription = "DTB, DTBO, ELF/MBN header inspection and streaming hex viewer.",
-            purpose = "Identify firmware binaries from magic signatures, parse DTB/DTBO/ELF headers, and inspect raw bytes safely via paginated hex slices.",
-            availability = ModuleAvailability.INSPECT_ONLY,
-            targetPhase = "Phase 1 inspect / Phase 2 deep analysis",
+            shortDescription = "Deep DTB, DTBO, ELF/MBN parsing, symbols & streaming hex viewer.",
+            purpose = "Validate and inspect Flattened Device Trees, Android DTBO tables, ELF32/ELF64 segments/sections/symbols, Qualcomm MBN headers, and raw hex slices.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 2 Complete",
             supportsDirectInspect = true,
             supportedExtensions = listOf("dtb", "dtbo", "elf", "mbn", "bin", "so"),
             capabilities = listOf(
-                CapabilityItem("DTB / DTBO Header Inspection", "Parse Flattened Device Tree (0xD00DFEED) and Android DTBO table (0xD7B7AB1E) headers.", true, "Phase 1"),
-                CapabilityItem("ELF / MBN-ELF Identification", "Decode ELF class, endianness, object type, and architecture (AArch64, ARM, x86_64, RISC-V).", true, "Phase 1"),
-                CapabilityItem("Streaming Hex Viewer", "Browse bounded 1 KiB hex/ASCII windows at arbitrary offsets without exhausting RAM.", true, "Phase 1"),
-                CapabilityItem("Deep MBN & DTB Tree Parsing", "Parse Qualcomm MBN hash segments and full FDT node/property trees.", false, "Phase 2")
+                CapabilityItem("DTB Structural Parser", "Validate FDT header, memory reserve map, node tree, properties, and string table offsets.", true, "Phase 2"),
+                CapabilityItem("DTBO Table Parser", "Inspect DTBO header and validate every entry offset, size, ID, rev, and embedded FDT magic.", true, "Phase 2"),
+                CapabilityItem("ELF32/64 & Symbols", "Decode class, endianness, machine, entry point, program headers, section headers, and .symtab/.dynsym symbols.", true, "Phase 2"),
+                CapabilityItem("MBN Variant Inspector", "Detect ELF-wrapped MBN hash segments and legacy standalone MBN v3–v7 headers with bounds validation.", true, "Phase 2"),
+                CapabilityItem("Streaming Hex Viewer", "Browse bounded 1 KiB hex/ASCII windows at arbitrary offsets without exhausting RAM.", true, "Phase 1")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.ARCHIVEFORGE,
             name = "ArchiveForge",
-            shortDescription = "Archive header detection now; full extraction & creation in Phase 2.",
-            purpose = "Detect ZIP, GZIP, XZ, 7Z, TAR, ZSTD, LZ4, and BZIP2 archives reliably today, with streaming browsing and extraction scheduled for Phase 2.",
-            availability = ModuleAvailability.PLANNED,
-            targetPhase = "Phase 2",
+            shortDescription = "Browse, preview, extract archives & create ZIPs safely.",
+            purpose = "Stream-inspect and extract ZIP, TAR, TAR.GZ/XZ/BZ2/ZST, GZIP, XZ, BZIP2, Brotli, ZSTD, LZ4, and 7Z archives with Zip-Slip and archive-bomb protection, and create ZIP archives.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 2 Complete",
             supportsDirectInspect = true,
-            supportedExtensions = listOf("zip", "apk", "tar", "gz", "xz", "br", "7z", "zst", "lz4", "bz2"),
+            supportedExtensions = listOf("zip", "apk", "tar", "gz", "tgz", "xz", "txz", "br", "7z", "zst", "lz4", "bz2"),
             capabilities = listOf(
-                CapabilityItem("Container Signature Detection", "Detect ZIP, GZIP, XZ, 7Z, TAR, ZSTD, LZ4, and BZIP2 headers accurately.", true, "Phase 1"),
-                CapabilityItem("Browse Archive Contents", "List entries, compression ratios, and metadata inside supported archives.", false, "Phase 2"),
-                CapabilityItem("Selective Extraction & Creation", "Extract selected entries or create ZIP/TAR/GZIP/XZ archives with integrity checks.", false, "Phase 2")
+                CapabilityItem("Streaming Archive Browser", "List entries, sizes, ratios, compression methods, and security warnings for multi-entry and stream formats.", true, "Phase 2"),
+                CapabilityItem("Selective & Full Extraction", "Extract selected entries or full archives to SAF directories with progress, cancellation, and no silent overwrites.", true, "Phase 2"),
+                CapabilityItem("ZIP Archive Creation", "Create ZIP archives from multiple selected files with configurable compression level (0–9) and SHA-256 verification.", true, "Phase 2"),
+                CapabilityItem("Security Guards", "Blocks path traversal (Zip-Slip), skips symlinks/special entries, and enforces size/entry/ratio bomb limits.", true, "Phase 2"),
+                CapabilityItem("Text Entry Preview", "Preview text/config files directly inside archives without extracting to disk.", true, "Phase 2")
             )
         ),
         EngineeringModuleDescriptor(
@@ -159,12 +162,12 @@ object ModuleRegistry {
         SupportedFormatReference("Android Sparse Image", listOf("img", "bin"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Header detection & raw size estimate", "Sparse ↔ raw conversion"),
         SupportedFormatReference("OTA Payload (CrAU)", listOf("bin"), FormatCategory.OTA_PAYLOAD, ModuleId.PAYLOADFORGE, "Header & signature offset inspection", "Manifest decode & extraction"),
         SupportedFormatReference("Dynamic Partition (super.img)", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.PARTITIONFORGE, "LpMetadataGeometry detection", "Logical partition table & extraction"),
-        SupportedFormatReference("Device Tree Blob (DTB)", listOf("dtb"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "FDT header inspection", "Node & property viewer"),
-        SupportedFormatReference("Android DTBO Table", listOf("dtbo", "img"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "DTBO table header inspection", "Entry extraction"),
-        SupportedFormatReference("ELF / MBN-wrapped ELF", listOf("elf", "mbn", "so"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "ELF header & architecture decode", "MBN hash segment & symbols"),
-        SupportedFormatReference("ZIP / APK", listOf("zip", "apk"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Magic-byte detection", "Browse, extract, create"),
-        SupportedFormatReference("GZIP / XZ / 7Z / TAR / ZSTD / LZ4 / BZIP2", listOf("gz", "xz", "7z", "tar", "zst", "lz4", "bz2"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Magic-byte detection", "Browse & extract (Phase 2)"),
-        SupportedFormatReference("Brotli (raw stream)", listOf("br"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Extension hint only (no magic)", "Decompression (Phase 2)"),
+        SupportedFormatReference("Device Tree Blob (DTB)", listOf("dtb"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Header, nodes, props & bounds check", "DTB diffing"),
+        SupportedFormatReference("Android DTBO Table", listOf("dtbo", "img"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Table header & entry validation", "Entry extraction"),
+        SupportedFormatReference("ELF / MBN-wrapped ELF", listOf("elf", "mbn", "so"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Headers, sections, symbols & MBN segments", "Disassembly (deferred)"),
+        SupportedFormatReference("ZIP / APK", listOf("zip", "apk"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview, extract & create ZIP", "Complete"),
+        SupportedFormatReference("TAR / TAR.GZ / XZ / BZ2 / ZST / GZIP / LZ4 / 7Z", listOf("tar", "gz", "tgz", "xz", "txz", "bz2", "zst", "lz4", "7z"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview & extract", "Non-ZIP archive creation"),
+        SupportedFormatReference("Brotli (raw stream)", listOf("br"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Extension detect & streaming decompress", "DAT.BR reconstruction (Phase 3)"),
         SupportedFormatReference("Logs / Properties / Scripts", listOf("log", "txt", "prop", "json", "xml", "sh", "rc"), FormatCategory.TEXT_CONFIG, ModuleId.DROIDDOCTOR, "UTF-8 text & hex preview", "Diagnostics (Phase 4)")
     )
 
