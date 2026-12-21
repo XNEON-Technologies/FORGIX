@@ -6,8 +6,13 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: "Release tag (e.g. v1.0.0-rc2) when publishing manually"
+        required: false
+        default: ""
+        type: string
       create_github_release:
-        description: "Publish GitHub Release (tags or manual)"
+        description: "Publish GitHub Release"
         required: false
         default: false
         type: boolean
@@ -17,13 +22,30 @@ permissions:
 
 jobs:
   release-build:
-    name: Test, Lint & Build Release Candidate
+    name: Test, Lint, Build & Publish Release
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          else
+            TAG="v$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if echo "$TAG" | grep -qE '-(alpha|beta|rc)'; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -73,45 +95,124 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not configured; producing unsigned verification APK."
+            echo "Signing secrets not configured; publishing installable debug APK + unsigned R8 release APK."
           fi
 
-      - name: Assemble Release APK (R8 Enabled)
+      - name: Assemble Debug & Release APKs
         run: |
-          gradle --no-daemon --stacktrace :app:assembleRelease
+          gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
-      - name: Sign Release APK if Keystore Provided
-        if: steps.signing.outputs.signed == 'true'
+      - name: Stage & Optionally Sign Release Assets
         env:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
-          RAW_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*unsigned*.apk' | head -n 1)
-          OUT_APK="app/build/outputs/apk/release/XNEON-FORGIX-release-signed.apk"
-          "$APKSIGNER" sign \
-            --ks /tmp/forgix-release.jks \
-            --ks-pass "env:KEYSTORE_PASS" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --key-pass "env:KEY_PASS" \
-            --out "$OUT_APK" \
-            "$RAW_APK"
-          "$APKSIGNER" verify "$OUT_APK"
-          rm -f /tmp/forgix-release.jks
+          set -euo pipefail
+          rm -rf release-assets
+          mkdir -p release-assets
 
-      - name: Generate SHA-256 Checksums
-        run: |
-          cd app/build/outputs/apk/release
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$DEBUG_APK" ] || [ -z "$RELEASE_APK" ]; then
+            echo "ERROR: Missing expected APK outputs."
+            exit 1
+          fi
+
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
+            SIGNED_OUT="release-assets/XNEON-FORGIX-${TAG}-release-signed.apk"
+            "$APKSIGNER" sign \
+              --ks /tmp/forgix-release.jks \
+              --ks-pass "env:KEYSTORE_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "env:KEY_PASS" \
+              --out "$SIGNED_OUT" \
+              "$RELEASE_APK"
+            "$APKSIGNER" verify "$SIGNED_OUT"
+            rm -f /tmp/forgix-release.jks
+          else
+            cp "$RELEASE_APK" "release-assets/XNEON-FORGIX-${TAG}-release-unsigned.apk"
+            cp "$DEBUG_APK" "release-assets/XNEON-FORGIX-${TAG}-debug.apk"
+          fi
+
+          cd release-assets
           sha256sum *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: XNEON-FORGIX-release-artifacts
-          path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/release/SHA256SUMS.txt
+          name: XNEON-FORGIX-${{ steps.meta.outputs.tag }}-assets
+          path: release-assets/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') || inputs.create_github_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## XNEON FORGIX ${TAG}"
+            echo ""
+            echo "**Engineer Without Limits.**"
+            echo ""
+            echo "Developed By **Shivansh Ranjan Tripathi** — An **XNEON Technologies** Product."
+            echo ""
+            echo "### Unified Application (\`com.xneon.forgix\`)"
+            echo "One single Android application (Android 10+ / API 29, ARM64) containing all 9 internal engineering modules:"
+            echo "- **Boot & Recovery**: BootForge (\`boot.img\`, \`init_boot.img\`, \`recovery.img\` v0–v4; \`vendor_boot.img\` v3–v4 unpack, replace & aligned repack)"
+            echo "- **Partition & Image**: ImageForge (sparse ↔ raw conversion, \`.new.dat.br\` decompression, \`transfer.list\` v1–v4 reconstruction), PartitionForge (read-only \`super.img\` liblp v10.x inspection & logical partition extraction)"
+            echo "- **OTA & ROM**: PayloadForge (CrAU protobuf manifest & full-OTA extraction with SHA-256 verification), ROMWorkspace (SAF projects, rename, import, JSON export)"
+            echo "- **Firmware**: FirmwareForge (DTB, DTBO, ELF32/64 + symbols, MBN variants, paginated hex viewer)"
+            echo "- **Archive**: ArchiveForge (ZIP, TAR, TAR.GZ/XZ/BZ2/ZST, GZIP, XZ, BZIP2, Brotli, ZSTD, LZ4, 7Z browse/preview/extract + ZIP creation with Zip-Slip & bomb protection)"
+            echo "- **Diagnostics**: DroidDoctor (streaming ROM ZIP diagnostics, static-only disclaimer, Markdown report export)"
+            echo "- **Developer Utilities**: DroidTerminal (controlled non-root workspace command interpreter)"
+            echo ""
+            echo "### Highlights in ${TAG}"
+            echo "- Unified Compose motion system with directional screen transitions, animated theme/accent switching, spring press feedback, staggered dashboard entrance, real animated counters, and loading placeholders (honoring Settings reduced-motion preference)."
+            echo "- Redesigned categorized Tools hub organizing all 9 internal modules inside one APK."
+            echo "- In-app Help & Documentation Center, live dashboard task counts, exact task duration display, and full Settings (A–G) persisted via DataStore."
+            echo ""
+            echo "### Assets & Signing Status"
+            if [ "$IS_SIGNED" = "true" ]; then
+              echo "- **\`XNEON-FORGIX-${TAG}-release-signed.apk\`**: Signed R8-minified release APK verified with \`apksigner\`."
+            else
+              echo "- **\`XNEON-FORGIX-${TAG}-debug.apk\`**: Installable debug-signed APK (ready to install on Android 10+ ARM64 devices)."
+              echo "- **\`XNEON-FORGIX-${TAG}-release-unsigned.apk\`**: R8-minified & resource-shrunk release build verification APK (unsigned — signing secrets \`ANDROID_KEYSTORE_*\` are not yet configured)."
+            fi
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo '```text'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+            echo ""
+            echo "### Known Limitations"
+            echo "- Incremental OTA delta ops (\`SOURCE_COPY\`, \`BSDIFF\`, \`BROTLI_BSDIFF\`, \`PUFFDIFF\`, \`ZUCCHINI\`) and incremental \`transfer.list\` commands are unsupported."
+            echo "- ArchiveForge creates ZIP archives only; reading/extracting supports all listed formats."
+            echo "- Replacing components inside AVB-signed \`boot.img\` v4 invalidates the original signature."
+            echo "- Convert sparse \`super.img\` to raw IMG in ImageForge before inspecting in PartitionForge."
+            echo "- Static DroidDoctor checks never guarantee flashing safety."
+            echo "- Licensed under **GNU General Public License v3.0**."
+          } > release-notes.md
+
+          FLAGS=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            FLAGS="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "XNEON FORGIX ${TAG}" --notes-file release-notes.md $FLAGS
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "XNEON FORGIX ${TAG}" \
+              --notes-file release-notes.md \
+              $FLAGS
+          fi
