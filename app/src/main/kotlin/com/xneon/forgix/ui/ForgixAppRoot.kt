@@ -55,6 +55,7 @@ import com.xneon.forgix.ui.screens.FileManagerScreen
 import com.xneon.forgix.ui.screens.FirmwareForgeScreen
 import com.xneon.forgix.ui.screens.FormatsReferenceScreen
 import com.xneon.forgix.ui.screens.GlobalSearchScreen
+import com.xneon.forgix.ui.screens.HelpCenterScreen
 import com.xneon.forgix.ui.screens.HomeDashboardScreen
 import com.xneon.forgix.ui.screens.ImageForgeScreen
 import com.xneon.forgix.ui.screens.ModuleDetailScreen
@@ -148,6 +149,20 @@ fun ForgixAppRoot(
         }
     }
 
+    fun navigateToModule(id: ModuleId, uri: String? = null) {
+        when (id) {
+            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
+            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge(uri))
+            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge(uri))
+            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge(uri))
+            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge(uri))
+            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge(uri))
+            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge(uri))
+            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor(uri))
+            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
+        }
+    }
+
     val startDestination = remember {
         if (!initialSettings.onboardingCompleted) ForgixRoutes.ONBOARDING
         else initialSettings.startupScreen.route
@@ -227,20 +242,7 @@ fun ForgixAppRoot(
                     onOpenSearch = { navController.navigate(ForgixRoutes.SEARCH) },
                     onOpenSettings = { navigateTopLevel(ForgixRoutes.SETTINGS) },
                     onOpenAllTools = { navigateTopLevel(ForgixRoutes.TOOLS) },
-                    onOpenModule = { id ->
-                        when (id) {
-                            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
-                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
-                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
-                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge())
-                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
-                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
-                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
-                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor())
-                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
-                            else -> navController.navigate(ForgixRoutes.moduleDetail(id))
-                        }
-                    },
+                    onOpenModule = { id -> navigateToModule(id) },
                     onOpenRecentFile = { record ->
                         ForgixActions.openFileRespectingPreference(
                             context = context,
@@ -310,7 +312,8 @@ fun ForgixAppRoot(
                 SettingsScreen(
                     settings = settings,
                     onOpenSection = { section -> navController.navigate(ForgixRoutes.settingsDetail(section)) },
-                    onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) }
+                    onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) },
+                    onOpenHelp = { navController.navigate(ForgixRoutes.HELP_CENTER) }
                 )
             }
 
@@ -334,13 +337,7 @@ fun ForgixAppRoot(
                     recentFiles = recentDomain,
                     workspaces = workspaceDomain,
                     onBack = { navController.popBackStack() },
-                    onOpenModule = { id ->
-                        if (id == ModuleId.ROMWORKSPACE) {
-                            navigateTopLevel(ForgixRoutes.WORKSPACE)
-                        } else {
-                            navController.navigate(ForgixRoutes.moduleDetail(id))
-                        }
-                    },
+                    onOpenModule = { id -> navigateToModule(id) },
                     onOpenSetting = { section -> navController.navigate(ForgixRoutes.settingsDetail(section)) },
                     onOpenRecentFile = { record ->
                         navController.navigate(ForgixRoutes.inspector(record.uriString, "overview"))
@@ -364,10 +361,31 @@ fun ForgixAppRoot(
                 OpenSourceLicensesScreen(onBack = { navController.popBackStack() })
             }
 
+            composable(ForgixRoutes.HELP_CENTER) {
+                HelpCenterScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenFormats = { navController.navigate(ForgixRoutes.FORMATS) },
+                    onOpenModule = { id ->
+                        when (id) {
+                            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
+                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
+                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
+                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge())
+                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
+                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
+                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
+                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor())
+                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
+                        }
+                    },
+                    onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) }
+                )
+            }
+
             composable(ForgixRoutes.FORMATS) {
                 FormatsReferenceScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenModule = { id -> navController.navigate(ForgixRoutes.moduleDetail(id)) }
+                    onOpenModule = { id -> navigateToModule(id) }
                 )
             }
 

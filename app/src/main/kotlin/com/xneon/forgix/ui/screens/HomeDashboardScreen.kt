@@ -101,6 +101,10 @@ fun HomeDashboardScreen(
         QuickActionItem("Recent Operations", "${tasks.size} recorded", Icons.Outlined.History, onOpenActivity)
     )
 
+    // E. Task Summary (live real data)
+    val completedCount = tasks.count { it.status == TaskStatus.COMPLETED }
+    val failedCount = tasks.count { it.status == TaskStatus.FAILED }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -205,6 +209,33 @@ fun HomeDashboardScreen(
                         Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Inspect File", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+
+        // Live Task & Storage Summary
+        item {
+            ForgixCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        Text(runningCount.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("Active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        Text(completedCount.toString(), style = MaterialTheme.typography.titleLarge, color = ForgixThemeTokens.semantic.success)
+                        Text("Completed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        Text(failedCount.toString(), style = MaterialTheme.typography.titleLarge, color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        Text("Failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        Text(workspaceCount.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Projects", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

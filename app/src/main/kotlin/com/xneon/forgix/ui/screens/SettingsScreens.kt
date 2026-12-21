@@ -97,7 +97,8 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     settings: ForgixSettings,
     onOpenSection: (SettingsSection) -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    onOpenHelp: () -> Unit
 ) {
     val spacing = ForgixThemeTokens.spacing
     LazyColumn(
@@ -161,6 +162,24 @@ fun SettingsScreen(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        item {
+            ForgixCard(onClick = onOpenHelp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Help & Documentation", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Module guides, troubleshooting, permissions & safety",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
                 }
             }
         }

@@ -2,6 +2,14 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [0.5.0-alpha] — Phase 5 (Advanced Dashboard, Task Manager & Help Center)
+
+### Added
+- **In-App Help & Documentation Center** (`HelpCenterScreen`): Module directory, permissions & safety overview, format matrix shortcut, and real troubleshooting FAQ for common Android engineering scenarios.
+- **Dashboard Live Task Summary**: Real-time counts for Active, Completed, Failed tasks, and linked Projects directly from Room.
+- **Activity Processing Duration**: Shows exact measured duration (`ms` / `s` / `m s`) for completed/failed/cancelled tasks.
+- Unified `navigateToModule(...)` routing across Home, Tools, Global Search, Format Matrix, Inspector, and Help Center.
+
 ## [0.4.0-alpha] — Phase 4 (DroidDoctor, DroidTerminal & Expanded ROMWorkspace)
 
 ### Added

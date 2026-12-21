@@ -160,8 +160,11 @@ fun ActivityScreen(
                     ForgixMetricRow("Input", task.inputLabel)
                     task.outputLocation?.let { ForgixMetricRow("Output", it) }
                     ForgixMetricRow("Started", Formatters.formatTimestamp(task.startedAtMillis), monospaceValue = true)
-                    task.completedAtMillis?.let {
-                        ForgixMetricRow("Finished", Formatters.formatTimestamp(it), monospaceValue = true)
+                    task.completedAtMillis?.let { end ->
+                        ForgixMetricRow("Finished", Formatters.formatTimestamp(end), monospaceValue = true)
+                        val durMs = (end - task.startedAtMillis).coerceAtLeast(0L)
+                        val durLabel = if (durMs < 1000L) "$durMs ms" else if (durMs < 60_000L) String.format(java.util.Locale.US, "%.1f s", durMs / 1000.0) else "${durMs / 60_000L}m ${(durMs % 60_000L) / 1000L}s"
+                        ForgixMetricRow("Duration", durLabel, monospaceValue = true)
                     }
 
                     if (task.status == TaskStatus.RUNNING) {
