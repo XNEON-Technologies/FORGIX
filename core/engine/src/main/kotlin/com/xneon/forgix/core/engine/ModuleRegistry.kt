@@ -109,46 +109,46 @@ object ModuleRegistry {
         EngineeringModuleDescriptor(
             id = ModuleId.DROIDDOCTOR,
             name = "DroidDoctor",
-            shortDescription = "ROM ZIP diagnostics, structure validation, and report generation.",
-            purpose = "Diagnose ROM packages, missing components, compatibility hints, and log files once ArchiveForge and core parsers are complete.",
-            availability = ModuleAvailability.PLANNED,
-            targetPhase = "Phase 4",
-            supportsDirectInspect = false,
-            supportedExtensions = listOf("zip", "log", "txt"),
+            shortDescription = "ROM ZIP diagnostics, structure validation & report export.",
+            purpose = "Inspect ROM ZIP packages via streaming, validate Zip-Slip paths and boot.img headers, detect OTA layout, compute SHA-256, and export Markdown reports without making false flashing-safety claims.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 4 Complete",
+            supportsDirectInspect = true,
+            supportedExtensions = listOf("zip"),
             capabilities = listOf(
-                CapabilityItem("ROM Structure Validation", "Verify expected partitions, payload or image sets inside ROM ZIP packages.", false, "Phase 4"),
-                CapabilityItem("Log File Diagnostics", "Highlight fatal errors, tombstones, and build/boot issues in logs.", false, "Phase 4"),
-                CapabilityItem("Exportable Diagnostic Reports", "Generate structured markdown/text diagnostic summaries.", false, "Phase 4")
+                CapabilityItem("ROM Layout & Path Validation", "Detect payload.bin, super.img, dat.br, or recovery ZIP layouts and check Zip-Slip safety.", true, "Phase 4"),
+                CapabilityItem("Metadata & Boot Header Check", "Parse META-INF/com/android/metadata and inspect embedded boot.img headers without RAM bloat.", true, "Phase 4"),
+                CapabilityItem("Exportable Diagnostic Reports", "Generate structured ERROR / WARNING / INFO / UNSUPPORTED Markdown reports with SHA-256.", true, "Phase 4")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.DROIDTERMINAL,
             name = "DroidTerminal",
-            shortDescription = "Controlled workspace-aware developer terminal (non-root by default).",
-            purpose = "Provide a safe local developer command shell scoped to user workspaces without requesting elevated privileges by default.",
-            availability = ModuleAvailability.PLANNED,
-            targetPhase = "Phase 4",
+            shortDescription = "Controlled workspace-aware developer terminal (non-root).",
+            purpose = "Provide a safe local developer command interpreter scoped to user workspaces with built-in inspection commands and explicit blocking of privileged commands.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 4 Complete",
             supportsDirectInspect = false,
             supportedExtensions = listOf("sh"),
             capabilities = listOf(
-                CapabilityItem("Controlled Local Execution", "Run safe non-root utilities inside a scoped workspace environment.", false, "Phase 4"),
-                CapabilityItem("History & Output Management", "Persist command history, copy output, and clear terminal buffers.", false, "Phase 4")
+                CapabilityItem("Controlled Local Execution", "Built-in help, ls, pwd, stat, inspect, hash, hex, strings, unzip-list, df, uname, echo, history, clear.", true, "Phase 4"),
+                CapabilityItem("Privilege Safety", "Blocks su, sudo, dd, fastboot, flash, rm, chmod, and arbitrary privileged execution.", true, "Phase 4"),
+                CapabilityItem("Copy & History", "Maintains session command history and full transcript copy/clear controls.", true, "Phase 4")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.ROMWORKSPACE,
             name = "ROMWorkspace",
-            shortDescription = "Scoped-storage project workspaces, recent files, and storage info.",
+            shortDescription = "Scoped-storage project workspaces, import, rename & export.",
             purpose = "Organize ROM and firmware development projects using Android Storage Access Framework folders while respecting scoped storage.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 1 Foundation",
+            targetPhase = "Phase 4 Complete",
             supportsDirectInspect = false,
             supportedExtensions = emptyList(),
             capabilities = listOf(
-                CapabilityItem("Create & Open SAF Workspaces", "Link persistent user-selected folders as named engineering workspaces.", true, "Phase 1"),
+                CapabilityItem("Create, Rename & Edit Projects", "Manage named SAF project workspaces with notes and last-opened tracking.", true, "Phase 4"),
                 CapabilityItem("Integrated SAF File Manager", "Browse, sort, search, rename, copy, move, delete with confirmation, multi-select, and preview files.", true, "Phase 1"),
-                CapabilityItem("Recent Projects & Notes", "Track workspace descriptions, creation dates, and last opened timestamps.", true, "Phase 1"),
-                CapabilityItem("Project Config Export", "Export and import portable workspace configuration manifests.", false, "Phase 4")
+                CapabilityItem("Import & Export Manifest", "Import files into workspace folders via SAF and export workspace metadata JSON.", true, "Phase 4")
             )
         )
     )

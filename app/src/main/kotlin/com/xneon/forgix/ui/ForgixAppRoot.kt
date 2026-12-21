@@ -48,6 +48,8 @@ import com.xneon.forgix.ui.screens.AboutScreen
 import com.xneon.forgix.ui.screens.ActivityScreen
 import com.xneon.forgix.ui.screens.ArchiveForgeScreen
 import com.xneon.forgix.ui.screens.BootForgeScreen
+import com.xneon.forgix.ui.screens.DroidDoctorScreen
+import com.xneon.forgix.ui.screens.DroidTerminalScreen
 import com.xneon.forgix.ui.screens.FileInspectorScreen
 import com.xneon.forgix.ui.screens.FileManagerScreen
 import com.xneon.forgix.ui.screens.FirmwareForgeScreen
@@ -234,6 +236,8 @@ fun ForgixAppRoot(
                             ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
                             ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
                             ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
+                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor())
+                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
                             else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
@@ -263,6 +267,8 @@ fun ForgixAppRoot(
                             ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
                             ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
                             ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
+                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor())
+                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
                             else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
@@ -439,6 +445,8 @@ fun ForgixAppRoot(
                             ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge(uri))
                             ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge(uri))
                             ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge(uri))
+                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor(uri))
+                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
                             else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
@@ -529,6 +537,26 @@ fun ForgixAppRoot(
                     initialUri = entry.arguments?.getString("uri"),
                     onBack = { navController.popBackStack() },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.DROID_DOCTOR,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                DroidDoctorScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(ForgixRoutes.DROID_TERMINAL) {
+                DroidTerminalScreen(
+                    container = container,
+                    workspaces = workspaceDomain,
+                    lastWorkspaceId = if (settings.rememberLastWorkspace) settings.lastWorkspaceId else null,
+                    onBack = { navController.popBackStack() }
                 )
             }
         }

@@ -25,6 +25,9 @@ object ForgixRoutes {
     const val IMAGE_FORGE = "imageforge?uri={uri}"
     const val PAYLOAD_FORGE = "payloadforge?uri={uri}"
     const val PARTITION_FORGE = "partitionforge?uri={uri}"
+    const val DROID_DOCTOR = "droiddoctor?uri={uri}"
+    const val DROID_TERMINAL = "droidterminal"
+    const val HELP_CENTER = "help"
 
     fun settingsDetail(section: SettingsSection): String = "settings/${section.key}"
     fun moduleDetail(id: ModuleId): String = "module/${id.routeKey}"
@@ -56,4 +59,7 @@ object ForgixRoutes {
 
     fun partitionForge(uriString: String? = null): String =
         if (uriString.isNullOrBlank()) "partitionforge" else "partitionforge?uri=${Uri.encode(uriString)}"
+
+    fun droidDoctor(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "droiddoctor" else "droiddoctor?uri=${Uri.encode(uriString)}"
 }

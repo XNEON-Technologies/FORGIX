@@ -19,7 +19,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,6 +75,69 @@ fun WorkspaceScreen(
     var newWsName by remember { mutableStateOf("") }
     var newWsDescription by remember { mutableStateOf("") }
     var workspaceToRemove by remember { mutableStateOf<WorkspaceRecord?>(null) }
+    var workspaceToEdit by remember { mutableStateOf<WorkspaceRecord?>(null) }
+    var editWsName by remember { mutableStateOf("") }
+    var editWsDesc by remember { mutableStateOf("") }
+    var exportTargetWs by remember { mutableStateOf<WorkspaceRecord?>(null) }
+    var importTargetWs by remember { mutableStateOf<WorkspaceRecord?>(null) }
+
+    val exportManifestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { destUri ->
+        val ws = exportTargetWs ?: return@rememberLauncherForActivityResult
+        exportTargetWs = null
+        if (destUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = """
+                    {
+                      "product": "XNEON FORGIX",
+                      "workspaceId": "${ws.id}",
+                      "name": "${ws.name.replace("\"", "\\\"")}",
+                      "description": "${ws.description.replace("\"", "\\\"")}",
+                      "folderLabel": "${ws.treeDisplayLabel.replace("\"", "\\\"")}",
+                      "createdAtMillis": ${ws.createdAtMillis},
+                      "lastOpenedMillis": ${ws.lastOpenedMillis}
+                    }
+                """.trimIndent()
+                container.fileRepository.openOutputStream(destUri).use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                Toast.makeText(context, "Project manifest exported.", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "Export failed: ${err.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { srcUri ->
+        val ws = importTargetWs ?: return@rememberLauncherForActivityResult
+        importTargetWs = null
+        if (srcUri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistDocumentPermission(srcUri)
+        val (srcName, srcSize) = container.fileRepository.queryBasicMeta(srcUri)
+        val treeUri = Uri.parse(ws.treeUriString)
+        val rootDoc = container.fileRepository.treeRootDocumentUri(treeUri)
+        container.taskManager.submit(
+            name = "Import to ${ws.name}",
+            inputLabel = srcName,
+            outputLocation = ws.treeDisplayLabel,
+            totalBytes = srcSize.takeIf { it > 0L }
+        ) { ctx ->
+            container.fileRepository.copyFileToDirectory(
+                sourceUri = srcUri,
+                sourceName = srcName,
+                targetParentDocUri = rootDoc,
+                targetTreeRootUri = treeUri,
+                verifySize = true
+            ) { copied, total -> ctx.reportProgress(copied, total) }
+            "Imported $srcName to ${ws.name}"
+        }
+        Toast.makeText(context, "Import queued in Activity.", Toast.LENGTH_SHORT).show()
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -184,6 +250,25 @@ fun WorkspaceScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        IconButton(onClick = {
+                            importTargetWs = ws
+                            importFileLauncher.launch(arrayOf("*/*"))
+                        }) {
+                            Icon(Icons.Outlined.UploadFile, contentDescription = "Import file")
+                        }
+                        IconButton(onClick = {
+                            workspaceToEdit = ws
+                            editWsName = ws.name
+                            editWsDesc = ws.description
+                        }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Rename project")
+                        }
+                        IconButton(onClick = {
+                            exportTargetWs = ws
+                            exportManifestLauncher.launch("${ws.name.replace(' ', '_')}_forgix_workspace.json")
+                        }) {
+                            Icon(Icons.Outlined.FileDownload, contentDescription = "Export project JSON")
+                        }
                         IconButton(onClick = { workspaceToRemove = ws }) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Unlink workspace")
                         }
@@ -245,6 +330,51 @@ fun WorkspaceScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingTreeUri = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    workspaceToEdit?.let { ws ->
+        AlertDialog(
+            onDismissRequest = { workspaceToEdit = null },
+            title = { Text("Edit Workspace") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editWsName,
+                        onValueChange = { editWsName = it },
+                        label = { Text("Workspace name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editWsDesc,
+                        onValueChange = { editWsDesc = it },
+                        label = { Text("Description / notes") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = editWsName.isNotBlank(),
+                    onClick = {
+                        val updated = ws.copy(
+                            name = editWsName.trim(),
+                            description = editWsDesc.trim(),
+                            lastOpenedMillis = System.currentTimeMillis()
+                        )
+                        workspaceToEdit = null
+                        scope.launch {
+                            container.database.workspaceDao().upsert(WorkspaceEntity.fromDomain(updated))
+                            Toast.makeText(context, "Workspace updated.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { workspaceToEdit = null }) { Text("Cancel") }
             }
         )
     }

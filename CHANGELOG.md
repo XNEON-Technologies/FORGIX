@@ -2,6 +2,14 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [0.4.0-alpha] — Phase 4 (DroidDoctor, DroidTerminal & Expanded ROMWorkspace)
+
+### Added
+- **DroidDoctor** (`AVAILABLE`): Streaming ROM ZIP diagnostics (layout detection, Zip-Slip path checks, `META-INF/com/android/metadata`, `boot.img` header check, whole-package SHA-256), categorized `ERROR`/`WARNING`/`INFO`/`UNSUPPORTED` findings, honest static-only safety disclaimer, and Markdown report export.
+- **DroidTerminal** (`AVAILABLE`): Controlled non-root, workspace-aware developer terminal with built-in commands (`help`, `ls`, `pwd`, `stat`, `inspect`, `hash`, `hex`, `strings`, `unzip-list`, `df`, `uname`, `echo`, `history`, `about`, `clear`), explicit blocking of privileged commands (`su`, `sudo`, `dd`, `fastboot`, `flash`, `rm`, `chmod`, etc.), copy & clear output.
+- **Expanded ROMWorkspace**: Project rename & description editing, SAF file import into workspace folders via task manager, and workspace metadata JSON export.
+- Unit test suite `Phase4EnginesTest` covering DroidDoctor diagnostics + disclaimer and DroidTerminal security blocking + commands.
+
 ## [0.3.0-alpha] — Phase 3 (Android ROM Engineering)
 
 ### Added
