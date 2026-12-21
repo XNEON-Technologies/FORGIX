@@ -1,5 +1,10 @@
 package com.xneon.forgix.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,7 +25,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xneon.forgix.ForgixContainer
+import com.xneon.forgix.core.designsystem.ForgixAnimatedProgressBar
 import com.xneon.forgix.core.designsystem.ForgixCard
 import com.xneon.forgix.core.designsystem.ForgixConfirmDialog
 import com.xneon.forgix.core.designsystem.ForgixEmptyState
@@ -142,7 +147,11 @@ fun ActivityScreen(
             }
         } else {
             items(filtered, key = { it.id }) { task ->
-                ForgixCard {
+                val motionEnabled = ForgixThemeTokens.motionEnabled
+                ForgixCard(
+                    animateSize = true,
+                    modifier = if (motionEnabled) Modifier.animateItem() else Modifier
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -167,25 +176,29 @@ fun ActivityScreen(
                         ForgixMetricRow("Duration", durLabel, monospaceValue = true)
                     }
 
-                    if (task.status == TaskStatus.RUNNING) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val progress = task.progressFraction
-                        if (progress != null) {
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    AnimatedVisibility(
+                        visible = task.status == TaskStatus.RUNNING,
+                        enter = if (ForgixThemeTokens.motionEnabled) fadeIn() + expandVertically() else fadeIn(),
+                        exit = if (ForgixThemeTokens.motionEnabled) fadeOut() + shrinkVertically() else fadeOut()
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            val progress = task.progressFraction
+                            ForgixAnimatedProgressBar(progressFraction = progress)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                "${(progress * 100f).roundToInt()}% • ${Formatters.formatBytes(task.bytesProcessed)} / ${Formatters.formatBytes(task.totalBytes ?: 0L)}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                "${Formatters.formatBytes(task.bytesProcessed)} processed",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (progress != null) {
+                                Text(
+                                    "${(progress * 100f).roundToInt()}% • ${Formatters.formatBytes(task.bytesProcessed)} / ${Formatters.formatBytes(task.totalBytes ?: 0L)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    "${Formatters.formatBytes(task.bytesProcessed)} processed",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 

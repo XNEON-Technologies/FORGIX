@@ -2,6 +2,19 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.0.0-rc2] — Unified Motion System & Categorized Tools Hub
+
+### Added / Improved
+- Reaffirmed **single-app unified architecture**: one APK (`com.xneon.forgix`), one launcher icon, all 9 engineering modules opened strictly as internal screens.
+- Added [ForgixMotion.kt](core/designsystem/src/main/kotlin/com/xneon/forgix/core/designsystem/ForgixMotion.kt) with unified motion tokens (`ForgixMotionSpecs`), subtle spring press feedback (`forgixPressScale`), staggered entrance (`ForgixAnimatedEntrance`), real-value animated counters (`ForgixAnimatedCounter`), smooth progress bar (`ForgixAnimatedProgressBar`), and lightweight loading placeholders (`ForgixPlaceholderBar`). All animations strictly honor the reduced-motion preference in Settings.
+- Smoothly animated `ColorScheme` and `ForgixSemanticColors` transitions in `ForgixTheme` on Light/Dark and accent color changes.
+- Upgraded `ForgixCard` (press scale + ripple + animated borders/size), `ForgixStatusPill` (animated color transitions), `ForgixLoadingState` (lightweight pulsing placeholder cards), and `ForgixConfirmDialog` (smooth scale+fade entry).
+- Redesigned **Tools** screen into the 7 unified categories: `BOOT & RECOVERY`, `PARTITION & IMAGE`, `OTA & ROM`, `FIRMWARE`, `ARCHIVE`, `DIAGNOSTICS`, and `DEVELOPER UTILITIES`, with animated category filtering (`AnimatedContent`).
+- Upgraded `NavHost` with directional fade+slide push/pop transitions and lighter crossfade for bottom-tab switches; added animated filled/outlined bottom navigation icons with subtle spring scale.
+- Optimized `ForgixAppRoot` (`bottomNavRouteSet` hoisted, `activeTaskCount` memoized, single `navigateToModule` helper) and `HomeDashboardScreen` (memoized `modulePairs` & `quickActions`, stable `LazyColumn` keys, real animated counters).
+- Enhanced `ActivityScreen` with `animateItem()`, `animateSize = true`, smooth progress bar, and animated running section visibility.
+- Added unit tests in `ToolsCategoryTest` verifying all 9 modules map cleanly across categories.
+
 ## [1.0.0-rc1] — Phase 6 (QA, Docs & Release Candidate)
 
 ### Added

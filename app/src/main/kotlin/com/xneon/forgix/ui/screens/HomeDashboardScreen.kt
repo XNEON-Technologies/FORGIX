@@ -33,10 +33,10 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +44,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xneon.forgix.core.designsystem.ForgixAnimatedCounter
+import com.xneon.forgix.core.designsystem.ForgixAnimatedEntrance
+import com.xneon.forgix.core.designsystem.ForgixAnimatedProgressBar
 import com.xneon.forgix.core.designsystem.ForgixCard
 import com.xneon.forgix.core.designsystem.ForgixEmptyState
 import com.xneon.forgix.core.designsystem.ForgixLogo
@@ -90,20 +93,23 @@ fun HomeDashboardScreen(
     onOpenFileManager: () -> Unit
 ) {
     val spacing = ForgixThemeTokens.spacing
-    val runningCount = tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
+    val runningCount = remember(tasks) {
+        tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
+    }
+    val completedCount = remember(tasks) { tasks.count { it.status == TaskStatus.COMPLETED } }
+    val failedCount = remember(tasks) { tasks.count { it.status == TaskStatus.FAILED } }
+    val modulePairs = remember { ModuleRegistry.modules.chunked(2) }
 
-    val quickActions = listOf(
-        QuickActionItem("Open File", "Inspect any file", Icons.Outlined.Description, onOpenFilePicker),
-        QuickActionItem("Inspect Image", "Boot / sparse / super", Icons.Outlined.Memory, onInspectImagePicker),
-        QuickActionItem("Hex Viewer", "Stream raw bytes", Icons.Outlined.Code, onOpenHexViewerPicker),
-        QuickActionItem("Analyze Firmware", "DTB / DTBO / ELF", Icons.Outlined.Build, onOpenFirmwareModule),
-        QuickActionItem("Open Workspace", "$workspaceCount linked", Icons.Outlined.FolderOpen, onOpenWorkspace),
-        QuickActionItem("Recent Operations", "${tasks.size} recorded", Icons.Outlined.History, onOpenActivity)
-    )
-
-    // E. Task Summary (live real data)
-    val completedCount = tasks.count { it.status == TaskStatus.COMPLETED }
-    val failedCount = tasks.count { it.status == TaskStatus.FAILED }
+    val quickActions = remember(workspaceCount, tasks.size) {
+        listOf(
+            QuickActionItem("Open File", "Inspect any file", Icons.Outlined.Description, onOpenFilePicker),
+            QuickActionItem("Inspect Image", "Boot / sparse / super", Icons.Outlined.Memory, onInspectImagePicker),
+            QuickActionItem("Hex Viewer", "Stream raw bytes", Icons.Outlined.Code, onOpenHexViewerPicker),
+            QuickActionItem("Analyze Firmware", "DTB / DTBO / ELF", Icons.Outlined.Build, onOpenFirmwareModule),
+            QuickActionItem("Open Workspace", "$workspaceCount linked", Icons.Outlined.FolderOpen, onOpenWorkspace),
+            QuickActionItem("Recent Operations", "${tasks.size} recorded", Icons.Outlined.History, onOpenActivity)
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -215,27 +221,45 @@ fun HomeDashboardScreen(
         }
 
         // Live Task & Storage Summary
-        item {
-            ForgixCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(runningCount.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                        Text("Active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(completedCount.toString(), style = MaterialTheme.typography.titleLarge, color = ForgixThemeTokens.semantic.success)
-                        Text("Completed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(failedCount.toString(), style = MaterialTheme.typography.titleLarge, color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        Text("Failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(workspaceCount.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Projects", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item(key = "home_summary") {
+            ForgixAnimatedEntrance(index = 1) {
+                ForgixCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            ForgixAnimatedCounter(
+                                value = runningCount,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text("Active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            ForgixAnimatedCounter(
+                                value = completedCount,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = ForgixThemeTokens.semantic.success
+                            )
+                            Text("Completed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            ForgixAnimatedCounter(
+                                value = failedCount,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text("Failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            ForgixAnimatedCounter(
+                                value = workspaceCount,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text("Projects", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -295,7 +319,7 @@ fun HomeDashboardScreen(
                 onActionClick = onOpenAllTools
             )
         }
-        items(ModuleRegistry.modules.chunked(2)) { pair ->
+        items(modulePairs, key = { pair -> pair.joinToString("_") { it.id.name } }) { pair ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)
@@ -359,15 +383,7 @@ fun HomeDashboardScreen(
                     }
                     if (task.status == TaskStatus.RUNNING) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        val progress = task.progressFraction
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
+                        ForgixAnimatedProgressBar(progressFraction = task.progressFraction)
                     }
                     task.resultSummary?.let { summary ->
                         Spacer(modifier = Modifier.height(6.dp))

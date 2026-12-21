@@ -4,10 +4,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
@@ -28,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xneon.forgix.ForgixContainer
+import com.xneon.forgix.core.designsystem.ForgixMotionSpecs
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.model.ForgixSettings
 import com.xneon.forgix.core.model.ModuleId
@@ -74,16 +86,19 @@ import kotlinx.coroutines.withContext
 private data class BottomNavItem(
     val route: String,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
 )
 
 private val bottomNavItems = listOf(
-    BottomNavItem(ForgixRoutes.HOME, "Home", Icons.Outlined.Home),
-    BottomNavItem(ForgixRoutes.TOOLS, "Tools", Icons.Outlined.Build),
-    BottomNavItem(ForgixRoutes.WORKSPACE, "Workspace", Icons.Outlined.FolderOpen),
-    BottomNavItem(ForgixRoutes.ACTIVITY, "Activity", Icons.Outlined.History),
-    BottomNavItem(ForgixRoutes.SETTINGS, "Settings", Icons.Outlined.Settings)
+    BottomNavItem(ForgixRoutes.HOME, "Home", Icons.Outlined.Home, Icons.Filled.Home),
+    BottomNavItem(ForgixRoutes.TOOLS, "Tools", Icons.Outlined.Build, Icons.Filled.Build),
+    BottomNavItem(ForgixRoutes.WORKSPACE, "Workspace", Icons.Outlined.FolderOpen, Icons.Filled.Folder),
+    BottomNavItem(ForgixRoutes.ACTIVITY, "Activity", Icons.Outlined.History, Icons.Filled.History),
+    BottomNavItem(ForgixRoutes.SETTINGS, "Settings", Icons.Outlined.Settings, Icons.Filled.Settings)
 )
+
+private val bottomNavRouteSet = bottomNavItems.map { it.route }.toSet()
 
 @Composable
 fun ForgixAppRoot(
@@ -113,7 +128,7 @@ fun ForgixAppRoot(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomBar = currentRoute in bottomNavItems.map { it.route }
+    val showBottomBar = currentRoute in bottomNavRouteSet
 
     LaunchedEffect(currentRoute) {
         if (currentRoute == ForgixRoutes.WORKSPACE) {
@@ -168,23 +183,36 @@ fun ForgixAppRoot(
         else initialSettings.startupScreen.route
     }
 
-    val activeTaskCount = tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
+    val activeTaskCount = remember(tasks) {
+        tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
+    }
 
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar {
                     bottomNavItems.forEach { item ->
+                        val selected = currentRoute == item.route
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected && motionEnabled) 1.12f else 1f,
+                            animationSpec = if (motionEnabled) ForgixMotionSpecs.NavIconSpring else snap(),
+                            label = "navIconScale_${item.route}"
+                        )
                         NavigationBarItem(
-                            selected = currentRoute == item.route,
+                            selected = selected,
                             onClick = { navigateTopLevel(item.route) },
                             icon = {
+                                val iconVector = if (selected) item.selectedIcon else item.icon
+                                val scaledMod = Modifier.graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                                 if (item.route == ForgixRoutes.ACTIVITY && activeTaskCount > 0) {
                                     BadgedBox(badge = { Badge { Text(activeTaskCount.toString()) } }) {
-                                        Icon(item.icon, contentDescription = item.label)
+                                        Icon(iconVector, contentDescription = item.label, modifier = scaledMod)
                                     }
                                 } else {
-                                    Icon(item.icon, contentDescription = item.label)
+                                    Icon(iconVector, contentDescription = item.label, modifier = scaledMod)
                                 }
                             },
                             label = { Text(item.label) }
@@ -198,10 +226,54 @@ fun ForgixAppRoot(
             navController = navController,
             startDestination = startDestination,
             modifier = Modifier.padding(innerPadding),
-            enterTransition = { if (motionEnabled) fadeIn() else EnterTransition.None },
-            exitTransition = { if (motionEnabled) fadeOut() else ExitTransition.None },
-            popEnterTransition = { if (motionEnabled) fadeIn() else EnterTransition.None },
-            popExitTransition = { if (motionEnabled) fadeOut() else ExitTransition.None }
+            enterTransition = {
+                if (!motionEnabled) EnterTransition.None
+                else {
+                    val isTabSwitch = initialState.destination.route in bottomNavRouteSet &&
+                        targetState.destination.route in bottomNavRouteSet
+                    if (isTabSwitch) {
+                        fadeIn(tween(ForgixMotionSpecs.TAB_DURATION_MS, easing = ForgixMotionSpecs.StandardEase))
+                    } else {
+                        fadeIn(tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
+                            slideInHorizontally(
+                                tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
+                            ) { (it * 0.08f).toInt() }
+                    }
+                }
+            },
+            exitTransition = {
+                if (!motionEnabled) ExitTransition.None
+                else {
+                    val isTabSwitch = initialState.destination.route in bottomNavRouteSet &&
+                        targetState.destination.route in bottomNavRouteSet
+                    if (isTabSwitch) {
+                        fadeOut(tween(120, easing = ForgixMotionSpecs.StandardEase))
+                    } else {
+                        fadeOut(tween(ForgixMotionSpecs.TAB_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
+                            slideOutHorizontally(
+                                tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
+                            ) { -(it * 0.05f).toInt() }
+                    }
+                }
+            },
+            popEnterTransition = {
+                if (!motionEnabled) EnterTransition.None
+                else {
+                    fadeIn(tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
+                        slideInHorizontally(
+                            tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
+                        ) { -(it * 0.05f).toInt() }
+                }
+            },
+            popExitTransition = {
+                if (!motionEnabled) ExitTransition.None
+                else {
+                    fadeOut(tween(ForgixMotionSpecs.TAB_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
+                        slideOutHorizontally(
+                            tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
+                        ) { (it * 0.08f).toInt() }
+                }
+            }
         ) {
             composable(ForgixRoutes.ONBOARDING) {
                 OnboardingScreen(
@@ -260,20 +332,7 @@ fun ForgixAppRoot(
 
             composable(ForgixRoutes.TOOLS) {
                 ToolsScreen(
-                    onOpenModule = { id ->
-                        when (id) {
-                            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
-                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
-                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
-                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge())
-                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
-                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
-                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
-                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor())
-                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
-                            else -> navController.navigate(ForgixRoutes.moduleDetail(id))
-                        }
-                    },
+                    onOpenModule = { id -> navigateToModule(id) },
                     onOpenFormatsReference = { navController.navigate(ForgixRoutes.FORMATS) },
                     onOpenFilePicker = {
                         nextPickerTab = "overview"
@@ -365,19 +424,7 @@ fun ForgixAppRoot(
                 HelpCenterScreen(
                     onBack = { navController.popBackStack() },
                     onOpenFormats = { navController.navigate(ForgixRoutes.FORMATS) },
-                    onOpenModule = { id ->
-                        when (id) {
-                            ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
-                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
-                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
-                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge())
-                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
-                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
-                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
-                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor())
-                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
-                        }
-                    },
+                    onOpenModule = { id -> navigateToModule(id) },
                     onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) }
                 )
             }
@@ -455,19 +502,7 @@ fun ForgixAppRoot(
                     initialTab = tab,
                     recentFiles = recentDomain,
                     onBack = { navController.popBackStack() },
-                    onOpenModule = { id ->
-                        when (id) {
-                            ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge(uri))
-                            ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge(uri))
-                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge(uri))
-                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge(uri))
-                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge(uri))
-                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge(uri))
-                            ModuleId.DROIDDOCTOR -> navController.navigate(ForgixRoutes.droidDoctor(uri))
-                            ModuleId.DROIDTERMINAL -> navController.navigate(ForgixRoutes.DROID_TERMINAL)
-                            else -> navController.navigate(ForgixRoutes.moduleDetail(id))
-                        }
-                    },
+                    onOpenModule = { id -> navigateToModule(id, uri) },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
                 )
             }

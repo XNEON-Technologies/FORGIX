@@ -12,8 +12,8 @@ android {
         applicationId = "com.xneon.forgix"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1000
-        versionName = "1.0.0-rc1"
+        versionCode = 1001
+        versionName = "1.0.0-rc2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
