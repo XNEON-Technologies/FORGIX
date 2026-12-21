@@ -2,6 +2,22 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.0.2] — Global Immediate Unpack/Repack UX & Folder Repacking
+
+### Added / Improved
+- **Shared module UX components** (`ForgixModuleTopBar`, `ForgixModuleActionPanel`, `ForgixModuleAction`): Every engineering module now exposes its primary supported operations immediately on open — no prerequisite file selection required to reveal Unpack, Repack, Convert, Extract, Pack, Inspect, or Diagnose actions.
+- **BootForge folder-based repacking**:
+  - Clicking **Unpack** opens the Android file picker directly, validates the image header, and proceeds to the output folder picker. Now also saves the exact aligned header template (`boot_header.bin`) alongside extracted components and `boot_metadata.txt`.
+  - Clicking **Repack** opens the Android folder picker directly, validates `boot_header.bin` (or falls back to a valid original `.img` in the folder) and required components, flags `OK` / `MODIFIED` / `MISSING` status, checks AVB warnings, and repacks to a non-colliding output image.
+  - Added `BootForgeEngine.inspectUnpackedDirectory`, `BootForgeEngine.repackFromDirectory`, `BootForgeEngine.extractAlignedHeaderBytes`, and `BootForgeEngine.parseMetadataText` sharing a single aligned streaming repacker.
+- **ImageForge immediate actions**: `Sparse → Raw`, `Raw → Sparse`, and `Inspect Image` are immediately accessible on tab 0; `Reconstruct IMG`, `Decompress .br`, `Pick DAT/BR`, and `Pick transfer.list` are immediately accessible on tab 1 with upfront `.br` / sparse validation.
+- **PayloadForge & PartitionForge**: Expose **Unpack** and **Inspect** immediately; `PartitionForge` now explicitly detects sparse `super.img` files and guides users to convert via `ImageForge` first. Honestly notes read-only/extract-only status (no fake repack buttons).
+- **FirmwareForge**: Exposes **Inspect** and **Hex Viewer** immediately with honest read-only note.
+- **ArchiveForge folder packing**: Exposes **Unpack**, **Pack Folder** (SAF recursive folder-to-ZIP preserving relative paths via `SafFileRepository.collectFilesRecursively` with 5,000-file / 2 GiB safety caps), **Browse Archive**, and **Pack Files** immediately.
+- **DroidDoctor, DroidTerminal & ROMWorkspace**: Unified top bars and immediate action panels; `DroidDoctor` shows `Diagnose ROM ZIP` immediately (plus `Export Report` once scanned); `DroidTerminal` adds quick workspace navigation and `Link Workspace` chip; `ROMWorkspace` upgrades project cards with clear `Import`, `Edit`, `Export JSON`, and `Remove` actions.
+- **Dynamic release notes**: `.github/workflows/release.yml` now pulls the matching version section directly from `CHANGELOG.md` and omits uploading `.idsig` sidecars to releases.
+- **Unit tests**: Added `BootDirRepackTest` covering `boot.img` v3 unpack-with-header + directory repack, missing header/component validation, and `vendor_boot.img` v4 directory repack round-trip.
+
 ## [1.0.1] — Smoothness & Frame-Pacing Performance Release
 
 ### Fixed / Improved

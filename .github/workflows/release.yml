@@ -95,7 +95,7 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not configured; publishing installable debug APK + unsigned R8 release APK."
+            echo "Signing secrets not configured; publishing R8 debug-signed APK + unsigned R8 release APK."
           fi
 
       - name: Assemble Debug & Release APKs
@@ -184,19 +184,24 @@ jobs:
             echo ""
             echo "Developed By **Shivansh Ranjan Tripathi** — An **XNEON Technologies** Product."
             echo ""
-            echo "### Smoothness & Frame-Pacing Fix (${TAG})"
-            echo "- **R8-optimized installable APK**: Now attaches \`XNEON-FORGIX-${TAG}-r8-debugsigned.apk\` (~4.5 MiB, non-debuggable, R8-compiled) so users get full Compose release performance instead of the slow 66 MiB unoptimized debug APK."
-            echo "- **Eliminated full-tree recomposition storms**: Removed 25 root \`animateColorAsState\` color slots from \`ForgixTheme\`; theme/semantic/typography/spacing objects are now cleanly memoized."
-            echo "- **Added Compose Stability Config** (\`compose_compiler_config.conf\`): Marks immutable \`:core:model\` domain types as stable so Compose skips unchanged screens and cards."
-            echo "- **Zero-jank cards & icons**: Replaced per-card \`graphicsLayer\` press scale, \`animateColorAsState\`, and \`BorderStroke\` allocations with native hardware RenderThread \`Surface(onClick)\` ripple and memoized borders; cached \`ForgixLogo\` paths via \`drawWithCache\`."
-            echo "- **Flat recycled Tools list**: Replaced nested \`AnimatedContent\` + non-lazy \`Column\` + staggered \`LaunchedEffect\` timers with flat \`LazyColumn\` items using stable keys and \`contentType\`."
-            echo "- **Reduced GPU redraw & Room spam**: Removed infinite placeholder pulse loops, tightened transitions to crisp \`120 ms\` tab fade / \`190 ms\` slide+fade push-pop, and throttled Room progress updates in \`ForgixTaskManager\` to 200 ms intervals."
+            echo "### Release Notes (${TAG})"
+            VER="${TAG#v}"
+            awk -v ver="## [${VER}]" '
+              index($0, ver) == 1 { flag=1; next }
+              flag && /^## \[/ { exit }
+              flag { print }
+            ' CHANGELOG.md > /tmp/changelog_section.md
+            if [ -s /tmp/changelog_section.md ]; then
+              cat /tmp/changelog_section.md
+            else
+              echo "- See [CHANGELOG.md](https://github.com/XNEON-Technologies/FORGIX/blob/main/CHANGELOG.md) for full details."
+            fi
             echo ""
             echo "### Assets & Signing Status"
             if [ "$IS_SIGNED" = "true" ]; then
               echo "- **\`XNEON-FORGIX-${TAG}-release-signed.apk\`**: Signed R8-minified release APK verified with \`apksigner\`."
             else
-              echo "- **\`XNEON-FORGIX-${TAG}-r8-debugsigned.apk\`**: **Install this one.** R8-minified, resource-shrunk, non-debuggable APK (~4.5 MiB) signed with a standard Android debug certificate for testing until official \`ANDROID_KEYSTORE_*\` secrets are configured. *(If upgrading from an older debug APK signed with a different ephemeral key, uninstall the previous app first.)*"
+              echo "- **\`XNEON-FORGIX-${TAG}-r8-debugsigned.apk\`**: **Install this one.** R8-minified, resource-shrunk, non-debuggable APK (~4.5 MiB) signed with a standard Android debug certificate until official \`ANDROID_KEYSTORE_*\` secrets are configured. *(If upgrading from an older debug APK signed with a different ephemeral key, uninstall the previous app first.)*"
               echo "- **\`XNEON-FORGIX-${TAG}-release-unsigned.apk\`**: Raw unsigned R8 release APK for verification/external signing."
             fi
             echo ""
@@ -207,6 +212,8 @@ jobs:
             echo ""
             echo "Licensed under **GNU General Public License v3.0**."
           } > release-notes.md
+
+          rm -f release-assets/*.idsig
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber

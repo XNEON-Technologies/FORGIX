@@ -39,6 +39,33 @@ data class BootRepackResult(
     val warnings: List<String>
 )
 
+data class BootDirComponentStatus(
+    val id: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val expectedSizeBytes: Long,
+    val expectedSha256: String?,
+    val present: Boolean,
+    val modified: Boolean,
+    val description: String
+)
+
+data class BootDirectoryPlan(
+    val valid: Boolean,
+    val variant: String,
+    val magic: String,
+    val headerVersion: Int,
+    val pageSize: Long,
+    val headerSize: Long,
+    val boardName: String,
+    val cmdline: String,
+    val headerSourceLabel: String,
+    val originalFileName: String,
+    val components: List<BootDirComponentStatus>,
+    val missingRequiredComponents: List<String>,
+    val warnings: List<String>
+)
+
 enum class SparseChunkType(val code: Int, val label: String) {
     RAW(0xCAC1, "RAW"),
     FILL(0xCAC2, "FILL"),

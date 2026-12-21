@@ -30,6 +30,12 @@ data class InspectedFileMetadata(
     val detection: FormatDetectionResult
 )
 
+data class RelativeFileEntry(
+    val relativePath: String,
+    val uri: Uri,
+    val sizeBytes: Long
+)
+
 /**
  * Storage Access Framework (SAF) file repository honoring scoped storage rules.
  * Never assumes unrestricted filesystem access or overwrites existing files silently.
@@ -387,6 +393,66 @@ class SafFileRepository(private val context: Context) {
         val uri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
             ?: throw IOException("Could not create output file \"$safeName\".")
         uri to safeName
+    }
+
+    suspend fun readFileBytesBounded(uri: Uri, maxBytes: Int): ByteArray = withContext(Dispatchers.IO) {
+        openInputStream(uri).use { stream ->
+            val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 16 * 1024))
+            val buf = ByteArray(8192)
+            var total = 0
+            while (total < maxBytes) {
+                currentCoroutineContext().ensureActive()
+                val want = minOf(buf.size, maxBytes - total)
+                val n = stream.read(buf, 0, want)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                total += n
+            }
+            out.toByteArray()
+        }
+    }
+
+    suspend fun collectFilesRecursively(
+        treeRootUri: Uri,
+        startDocUri: Uri = treeRootDocumentUri(treeRootUri),
+        maxFiles: Int = 5000,
+        maxTotalBytes: Long = 2L * 1024L * 1024L * 1024L
+    ): Pair<List<RelativeFileEntry>, List<String>> = withContext(Dispatchers.IO) {
+        val results = mutableListOf<RelativeFileEntry>()
+        val warnings = mutableListOf<String>()
+        var totalBytes = 0L
+        val stack = ArrayDeque<Pair<Uri, String>>()
+        stack.addLast(startDocUri to "")
+
+        while (stack.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val (dirUri, prefix) = stack.removeLast()
+            val children = listChildrenFromDocument(treeRootUri, dirUri)
+            for (entry in children) {
+                currentCoroutineContext().ensureActive()
+                val cleanName = entry.name.replace('\\', '/').trim('/')
+                if (cleanName.isEmpty() || cleanName == "." || cleanName == ".." || cleanName.contains('/')) {
+                    warnings += "Skipped unsafe entry name: ${entry.name}"
+                    continue
+                }
+                val rel = if (prefix.isEmpty()) cleanName else "$prefix/$cleanName"
+                if (entry.isDirectory) {
+                    stack.addLast(Uri.parse(entry.uriString) to rel)
+                } else {
+                    if (results.size >= maxFiles) {
+                        warnings += "Stopped scanning at $maxFiles file safety cap."
+                        return@withContext results to warnings
+                    }
+                    if (totalBytes + entry.sizeBytes > maxTotalBytes) {
+                        warnings += "Skipped remaining files after reaching 2 GiB folder cap."
+                        return@withContext results to warnings
+                    }
+                    totalBytes += entry.sizeBytes
+                    results += RelativeFileEntry(rel, Uri.parse(entry.uriString), entry.sizeBytes)
+                }
+            }
+        }
+        results to warnings
     }
 
     private fun ensureNonCollidingName(desiredName: String, existingNames: Set<String>): String {

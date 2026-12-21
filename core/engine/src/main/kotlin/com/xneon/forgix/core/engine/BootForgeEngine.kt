@@ -1,6 +1,8 @@
 package com.xneon.forgix.core.engine
 
 import com.xneon.forgix.core.model.BootComponentSlice
+import com.xneon.forgix.core.model.BootDirComponentStatus
+import com.xneon.forgix.core.model.BootDirectoryPlan
 import com.xneon.forgix.core.model.BootImagePlan
 import com.xneon.forgix.core.model.BootRepackResult
 import com.xneon.forgix.core.model.BootUnpackResult
@@ -27,6 +29,20 @@ object BootForgeEngine {
 
     private const val BUF_SIZE = 64 * 1024
     private const val V3_V4_PAGE_SIZE = 4096L
+    const val HEADER_FILE_NAME = "boot_header.bin"
+    const val METADATA_FILE_NAME = "boot_metadata.txt"
+
+    private val componentMetaById = mapOf(
+        "kernel" to ("kernel" to "Kernel image"),
+        "ramdisk" to ("ramdisk.cpio" to "Initial ramdisk"),
+        "second" to ("second" to "Second-stage bootloader"),
+        "recovery_dtbo" to ("recovery_dtbo.img" to "Recovery DTBO/ACPIO"),
+        "dtb" to ("dtb.img" to "Device tree blob"),
+        "boot_signature" to ("boot_signature.bin" to "AVB boot signature (v4)"),
+        "vendor_ramdisk" to ("vendor_ramdisk.cpio" to "Vendor ramdisk"),
+        "vendor_ramdisk_table" to ("vendor_ramdisk_table.bin" to "Vendor ramdisk table (v4)"),
+        "bootconfig" to ("bootconfig.txt" to "Bootconfig (v4)")
+    )
 
     fun analyzeFile(file: File, displayName: String = file.name): BootImagePlan {
         val totalLen = file.length()
@@ -35,10 +51,15 @@ object BootForgeEngine {
         }
         val header = ByteArray(minOf(totalLen, 4096L).toInt())
         file.inputStream().use { readFully(it, header) }
-        return analyzeHeader(header, totalLen, displayName)
+        return analyzeHeader(header, totalLen, displayName, checkPayloadBounds = true)
     }
 
-    fun analyzeHeader(header: ByteArray, totalFileSize: Long, displayName: String = "boot.img"): BootImagePlan {
+    fun analyzeHeader(
+        header: ByteArray,
+        totalFileSize: Long,
+        displayName: String = "boot.img",
+        checkPayloadBounds: Boolean = true
+    ): BootImagePlan {
         val warnings = mutableListOf<String>()
         if (ByteReader.matchesAscii(header, 0, "VNDRBOOT") && header.size >= 2112) {
             val ver = ByteReader.u32Le(header, 8).toInt()
@@ -75,7 +96,7 @@ object BootForgeEngine {
                 components += BootComponentSlice("bootconfig", "bootconfig.txt", cursor, bootconfigSize, "Bootconfig (v4)")
                 cursor += alignUp(bootconfigSize, pageSize)
             }
-            if (cursor > totalFileSize) warnings += "Declared vendor_boot components end ($cursor B) beyond file size ($totalFileSize B)."
+            if (checkPayloadBounds && cursor > totalFileSize) warnings += "Declared vendor_boot components end ($cursor B) beyond file size ($totalFileSize B)."
 
             return BootImagePlan(
                 valid = true,
@@ -88,7 +109,7 @@ object BootForgeEngine {
                 boardName = name,
                 cmdline = cmdline,
                 components = components,
-                supportsRepack = components.all { it.offsetBytes + it.sizeBytes <= totalFileSize },
+                supportsRepack = !checkPayloadBounds || components.all { it.offsetBytes + it.sizeBytes <= totalFileSize },
                 warnings = warnings
             )
         }
@@ -147,7 +168,7 @@ object BootForgeEngine {
                 components += BootComponentSlice("dtb", "dtb.img", cursor, dtbSize, "Device tree blob")
                 cursor += alignUp(dtbSize, pageSize)
             }
-            if (cursor > totalFileSize) warnings += "Declared components end ($cursor B) beyond file size ($totalFileSize B)."
+            if (checkPayloadBounds && cursor > totalFileSize) warnings += "Declared components end ($cursor B) beyond file size ($totalFileSize B)."
 
             return BootImagePlan(
                 valid = true,
@@ -160,7 +181,7 @@ object BootForgeEngine {
                 boardName = name,
                 cmdline = cmdline,
                 components = components,
-                supportsRepack = components.all { it.offsetBytes + it.sizeBytes <= totalFileSize },
+                supportsRepack = !checkPayloadBounds || components.all { it.offsetBytes + it.sizeBytes <= totalFileSize },
                 warnings = warnings
             )
         }
@@ -186,7 +207,7 @@ object BootForgeEngine {
             components += BootComponentSlice("boot_signature", "boot_signature.bin", cursor, sigSize, "AVB boot signature (v4)")
             cursor += alignUp(sigSize, V3_V4_PAGE_SIZE)
         }
-        if (cursor > totalFileSize) warnings += "Declared v$ver components end ($cursor B) beyond file size ($totalFileSize B)."
+        if (checkPayloadBounds && cursor > totalFileSize) warnings += "Declared v$ver components end ($cursor B) beyond file size ($totalFileSize B)."
 
         return BootImagePlan(
             valid = true,
@@ -199,7 +220,7 @@ object BootForgeEngine {
             boardName = "",
             cmdline = cmdline,
             components = components,
-            supportsRepack = components.all { it.offsetBytes + it.sizeBytes <= totalFileSize },
+            supportsRepack = !checkPayloadBounds || components.all { it.offsetBytes + it.sizeBytes <= totalFileSize },
             warnings = warnings
         )
     }
@@ -208,6 +229,7 @@ object BootForgeEngine {
         sourceFile: File,
         displayName: String = sourceFile.name,
         onWriteComponent: suspend (fileName: String, stream: InputStream, size: Long) -> String,
+        onWriteHeader: (suspend (fileName: String, headerBytes: ByteArray) -> String)? = null,
         onProgress: suspend (bytesProcessed: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ): BootUnpackResult {
         val plan = analyzeFile(sourceFile, displayName)
@@ -216,8 +238,19 @@ object BootForgeEngine {
         var done = 0L
         val extracted = mutableListOf<Pair<String, Long>>()
         val hashes = mutableMapOf<String, String>()
+        var headerSha = ""
 
         RandomAccessFile(sourceFile, "r").use { raf ->
+            if (onWriteHeader != null) {
+                val alignedHeaderEnd = alignUp(maxOf(plan.pageSize, plan.headerSize), plan.pageSize)
+                if (alignedHeaderEnd > sourceFile.length() || alignedHeaderEnd > Int.MAX_VALUE.toLong()) {
+                    throw IOException("Boot header extends beyond image file length.")
+                }
+                val headerBytes = ByteArray(alignedHeaderEnd.toInt())
+                raf.seek(0L)
+                raf.readFully(headerBytes)
+                headerSha = onWriteHeader(HEADER_FILE_NAME, headerBytes)
+            }
             for (comp in plan.components) {
                 currentCoroutineContext().ensureActive()
                 if (comp.offsetBytes + comp.sizeBytes > sourceFile.length()) {
@@ -233,6 +266,11 @@ object BootForgeEngine {
         }
 
         val metadataText = buildString {
+            appendLine("original_filename=$displayName")
+            if (onWriteHeader != null) {
+                appendLine("header_file=$HEADER_FILE_NAME")
+                if (headerSha.isNotEmpty()) appendLine("header_sha256=$headerSha")
+            }
             appendLine("variant=${plan.variant}")
             appendLine("magic=${plan.magic}")
             appendLine("header_version=${plan.headerVersion}")
@@ -247,6 +285,144 @@ object BootForgeEngine {
             }
         }
         return BootUnpackResult(plan.variant, plan.headerVersion, extracted, metadataText, hashes)
+    }
+
+    fun parseMetadataText(metadataText: String?): Map<String, String> {
+        if (metadataText.isNullOrBlank()) return emptyMap()
+        val map = linkedMapOf<String, String>()
+        metadataText.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEach
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) {
+                map[trimmed.substring(0, eq).trim()] = trimmed.substring(eq + 1).trim()
+            }
+        }
+        return map
+    }
+
+    fun expectedComponentOrder(magic: String, headerVersion: Int): List<String> = when {
+        magic == "VNDRBOOT" && headerVersion == 4 -> listOf("vendor_ramdisk", "dtb", "vendor_ramdisk_table", "bootconfig")
+        magic == "VNDRBOOT" -> listOf("vendor_ramdisk", "dtb")
+        headerVersion in 0..2 -> listOf("kernel", "ramdisk", "second", "recovery_dtbo", "dtb")
+        headerVersion == 4 -> listOf("kernel", "ramdisk", "boot_signature")
+        else -> listOf("kernel", "ramdisk")
+    }
+
+    fun extractAlignedHeaderBytes(bootImageFile: File, displayName: String = bootImageFile.name): ByteArray {
+        val plan = analyzeFile(bootImageFile, displayName)
+        if (!plan.valid) {
+            throw IOException(plan.warnings.joinToString(" ").ifBlank { "Invalid boot image header." })
+        }
+        val alignedHeaderEnd = alignUp(maxOf(plan.pageSize, plan.headerSize), plan.pageSize)
+        if (alignedHeaderEnd <= 0L || alignedHeaderEnd > bootImageFile.length() || alignedHeaderEnd > 16L * 1024L * 1024L) {
+            throw IOException("Invalid or truncated aligned header size: $alignedHeaderEnd bytes.")
+        }
+        val bytes = ByteArray(alignedHeaderEnd.toInt())
+        RandomAccessFile(bootImageFile, "r").use { raf ->
+            raf.seek(0L)
+            raf.readFully(bytes)
+        }
+        return bytes
+    }
+
+    /**
+     * Validates an unpacked BootForge directory before repacking.
+     * Requires either boot_header.bin (written by BootForge v1.0.2+) or a valid original boot/vendor_boot image.
+     */
+    fun inspectUnpackedDirectory(
+        headerBytes: ByteArray?,
+        headerSourceLabel: String,
+        metadataText: String?,
+        fileSizes: Map<String, Long>,
+        fileSha256: Map<String, String> = emptyMap(),
+        fallbackDisplayName: String = "boot.img"
+    ): BootDirectoryPlan {
+        if (headerBytes == null || headerBytes.size < 48) {
+            return invalidDirectoryPlan(
+                "Missing $HEADER_FILE_NAME (or original boot/vendor_boot .img) in the selected folder. " +
+                    "Unpack with BootForge v1.0.2+ or place the original .img inside this folder to preserve header metadata."
+            )
+        }
+        val meta = parseMetadataText(metadataText)
+        val originalName = meta["original_filename"]?.takeIf { it.isNotBlank() } ?: fallbackDisplayName
+        val plan = analyzeHeader(headerBytes, Long.MAX_VALUE, originalName, checkPayloadBounds = false)
+        if (!plan.valid) {
+            return invalidDirectoryPlan(
+                plan.warnings.joinToString(" ").ifBlank { "Header file in selected folder is invalid." }
+            )
+        }
+        val requiredHeaderLen = alignUp(maxOf(plan.pageSize, plan.headerSize), plan.pageSize)
+        if (headerBytes.size.toLong() < requiredHeaderLen) {
+            return invalidDirectoryPlan(
+                "Header template ($headerSourceLabel) is truncated (${headerBytes.size} B, expected $requiredHeaderLen B)."
+            )
+        }
+
+        val warnings = mutableListOf<String>()
+        val missingRequired = mutableListOf<String>()
+        val declaredIds = plan.components.associateBy { it.id }
+        val statuses = mutableListOf<BootDirComponentStatus>()
+        var anyModified = false
+
+        for (id in expectedComponentOrder(plan.magic, plan.headerVersion)) {
+            val (defaultName, desc) = componentMetaById[id] ?: continue
+            val declared = declaredIds[id]
+            val actualSize = fileSizes[defaultName]
+            val present = actualSize != null
+            val expectedSz = declared?.sizeBytes ?: meta["component.$defaultName.size"]?.toLongOrNull() ?: 0L
+            val expectedHash = meta["component.$defaultName.sha256"]?.takeIf { it.isNotBlank() }
+
+            if (declared != null && !present) {
+                missingRequired += defaultName
+            }
+            if (!present && declared == null) {
+                continue
+            }
+            val actualHash = fileSha256[defaultName]
+            val modified = present && (
+                (expectedSz > 0L && actualSize != expectedSz) ||
+                    (declared == null && (actualSize ?: 0L) > 0L) ||
+                    (expectedHash != null && actualHash != null && !expectedHash.equals(actualHash, ignoreCase = true))
+                )
+            if (modified) anyModified = true
+            statuses += BootDirComponentStatus(
+                id = id,
+                fileName = defaultName,
+                sizeBytes = actualSize ?: 0L,
+                expectedSizeBytes = expectedSz,
+                expectedSha256 = expectedHash,
+                present = present,
+                modified = modified,
+                description = desc
+            )
+        }
+
+        if (missingRequired.isNotEmpty()) {
+            warnings += "Missing required component file(s): ${missingRequired.joinToString(", ")}."
+        }
+        if (anyModified && declaredIds.containsKey("boot_signature")) {
+            warnings += "One or more components changed; existing AVB boot_signature.bin may no longer validate."
+        }
+        if (meta.isEmpty()) {
+            warnings += "No $METADATA_FILE_NAME found; repacking solely from $headerSourceLabel and detected component files."
+        }
+
+        return BootDirectoryPlan(
+            valid = missingRequired.isEmpty(),
+            variant = plan.variant,
+            magic = plan.magic,
+            headerVersion = plan.headerVersion,
+            pageSize = plan.pageSize,
+            headerSize = plan.headerSize,
+            boardName = plan.boardName,
+            cmdline = plan.cmdline,
+            headerSourceLabel = headerSourceLabel,
+            originalFileName = originalName,
+            components = statuses,
+            missingRequiredComponents = missingRequired,
+            warnings = warnings
+        )
     }
 
     /**
@@ -265,34 +441,83 @@ object BootForgeEngine {
         if (!plan.valid || !plan.supportsRepack) {
             throw IOException("Boot image cannot be repacked safely: ${plan.warnings.joinToString(" ")}")
         }
-        val warnings = mutableListOf<String>()
-        val alignedHeaderEnd = alignUp(maxOf(plan.pageSize, plan.headerSize), plan.pageSize)
-        val headerPageLen = alignedHeaderEnd.toInt()
-        val headerBytes = ByteArray(headerPageLen)
-        RandomAccessFile(originalFile, "r").use { raf ->
-            raf.seek(0L)
-            raf.readFully(headerBytes)
-        }
-
-        fun componentBytesOrFile(compId: String): Pair<Long, (() -> InputStream)> {
-            val rep = replacements[compId]
-            if (rep != null) return rep.length() to { rep.inputStream() }
-            val orig = plan.components.firstOrNull { it.id == compId } ?: return 0L to { ByteArray(0).inputStream() }
-            return orig.sizeBytes to {
-                val raf = RandomAccessFile(originalFile, "r")
-                ClosingRafSliceInputStream(raf, orig.offsetBytes, orig.sizeBytes)
+        val headerBytes = extractAlignedHeaderBytes(originalFile, displayName)
+        val providers = mutableMapOf<String, Pair<Long, () -> InputStream>>()
+        for (id in expectedComponentOrder(plan.magic, plan.headerVersion)) {
+            val rep = replacements[id]
+            if (rep != null) {
+                providers[id] = rep.length() to { rep.inputStream() }
+            } else {
+                val orig = plan.components.firstOrNull { it.id == id }
+                if (orig != null && orig.sizeBytes > 0L) {
+                    providers[id] = orig.sizeBytes to {
+                        val raf = RandomAccessFile(originalFile, "r")
+                        ClosingRafSliceInputStream(raf, orig.offsetBytes, orig.sizeBytes)
+                    }
+                }
             }
         }
-
-        val order: List<String> = when {
-            plan.magic == "VNDRBOOT" && plan.headerVersion == 4 -> listOf("vendor_ramdisk", "dtb", "vendor_ramdisk_table", "bootconfig")
-            plan.magic == "VNDRBOOT" -> listOf("vendor_ramdisk", "dtb")
-            plan.headerVersion in 0..2 -> listOf("kernel", "ramdisk", "second", "recovery_dtbo", "dtb")
-            plan.headerVersion == 4 -> listOf("kernel", "ramdisk", "boot_signature")
-            else -> listOf("kernel", "ramdisk")
+        val warnings = mutableListOf<String>()
+        if (replacements.isNotEmpty() && plan.components.any { it.id == "boot_signature" }) {
+            warnings += "Original AVB boot signature may no longer validate after replacing components."
         }
+        return repackWithHeaderBytes(headerBytes, plan, providers, outputStream, outputName, warnings, onProgress)
+    }
 
-        val sizes = order.associateWith { componentBytesOrFile(it).first }
+    /**
+     * Repacks a supported boot/vendor_boot image purely from an unpacked directory's header template
+     * (`boot_header.bin` or original image header bytes) and component files.
+     */
+    suspend fun repackFromDirectory(
+        headerBytes: ByteArray,
+        componentFiles: Map<String, File>,
+        outputStream: OutputStream,
+        outputName: String,
+        displayName: String = "boot.img",
+        onProgress: suspend (bytesWritten: Long) -> Unit = {}
+    ): BootRepackResult {
+        val plan = analyzeHeader(headerBytes, Long.MAX_VALUE, displayName, checkPayloadBounds = false)
+        if (!plan.valid) {
+            throw IOException("Cannot repack from directory: ${plan.warnings.joinToString(" ")}")
+        }
+        val alignedHeaderEnd = alignUp(maxOf(plan.pageSize, plan.headerSize), plan.pageSize)
+        if (headerBytes.size.toLong() < alignedHeaderEnd) {
+            throw IOException("Header template is truncated (${headerBytes.size} B, expected $alignedHeaderEnd B).")
+        }
+        val headerCopy = headerBytes.copyOf(alignedHeaderEnd.toInt())
+        val order = expectedComponentOrder(plan.magic, plan.headerVersion)
+        val declaredIds = plan.components.map { it.id }.toSet()
+        val missing = order.filter { it in declaredIds && componentFiles[it]?.exists() != true }
+        if (missing.isNotEmpty()) {
+            val names = missing.joinToString(", ") { componentMetaById[it]?.first ?: it }
+            throw IOException("Missing required unpacked component file(s): $names")
+        }
+        val providers = mutableMapOf<String, Pair<Long, () -> InputStream>>()
+        for (id in order) {
+            val file = componentFiles[id]
+            if (file != null && file.exists() && file.length() > 0L) {
+                providers[id] = file.length() to { file.inputStream() }
+            }
+        }
+        val warnings = mutableListOf<String>()
+        if (declaredIds.contains("boot_signature")) {
+            warnings += "If components were modified, the existing AVB boot signature may no longer validate."
+        }
+        return repackWithHeaderBytes(headerCopy, plan, providers, outputStream, outputName, warnings, onProgress)
+    }
+
+    private suspend fun repackWithHeaderBytes(
+        rawHeaderBytes: ByteArray,
+        plan: BootImagePlan,
+        componentProviders: Map<String, Pair<Long, () -> InputStream>>,
+        outputStream: OutputStream,
+        outputName: String,
+        initialWarnings: List<String>,
+        onProgress: suspend (bytesWritten: Long) -> Unit
+    ): BootRepackResult {
+        val headerBytes = rawHeaderBytes.copyOf()
+        val order = expectedComponentOrder(plan.magic, plan.headerVersion)
+        val sizes = order.associateWith { componentProviders[it]?.first ?: 0L }
         val bb = ByteBuffer.wrap(headerBytes).order(ByteOrder.LITTLE_ENDIAN)
 
         if (plan.magic == "VNDRBOOT") {
@@ -324,9 +549,6 @@ object BootForgeEngine {
             if (plan.headerVersion == 4 && headerBytes.size >= 1584) {
                 bb.putInt(1580, (sizes["boot_signature"] ?: 0L).toInt())
             }
-            if (replacements.isNotEmpty() && plan.components.any { it.id == "boot_signature" }) {
-                warnings += "Original AVB boot signature may no longer validate after replacing components."
-            }
         }
 
         val digest = MessageDigest.getInstance("SHA-256")
@@ -338,7 +560,8 @@ object BootForgeEngine {
 
         val buf = ByteArray(BUF_SIZE)
         for (id in order) {
-            val (sz, opener) = componentBytesOrFile(id)
+            val provider = componentProviders[id] ?: continue
+            val (sz, opener) = provider
             if (sz <= 0L) continue
             opener().use { input ->
                 var compWritten = 0L
@@ -362,8 +585,24 @@ object BootForgeEngine {
         dos.flush()
 
         val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
-        return BootRepackResult(outputName, totalWritten, plan.headerVersion, sha, warnings)
+        return BootRepackResult(outputName, totalWritten, plan.headerVersion, sha, initialWarnings)
     }
+
+    private fun invalidDirectoryPlan(reason: String) = BootDirectoryPlan(
+        valid = false,
+        variant = "Invalid Directory",
+        magic = "",
+        headerVersion = -1,
+        pageSize = 0L,
+        headerSize = 0L,
+        boardName = "",
+        cmdline = "",
+        headerSourceLabel = "",
+        originalFileName = "boot.img",
+        components = emptyList(),
+        missingRequiredComponents = emptyList(),
+        warnings = listOf(reason)
+    )
 
     private fun invalidPlan(reason: String) = BootImagePlan(
         valid = false, variant = "Unsupported / Invalid", magic = "", headerVersion = -1,

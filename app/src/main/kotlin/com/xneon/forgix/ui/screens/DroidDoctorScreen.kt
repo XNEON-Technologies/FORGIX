@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,26 +12,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xneon.forgix.ForgixContainer
 import com.xneon.forgix.core.designsystem.ForgixCard
@@ -48,6 +44,9 @@ import com.xneon.forgix.core.designsystem.ForgixEmptyState
 import com.xneon.forgix.core.designsystem.ForgixErrorState
 import com.xneon.forgix.core.designsystem.ForgixLoadingState
 import com.xneon.forgix.core.designsystem.ForgixMetricRow
+import com.xneon.forgix.core.designsystem.ForgixModuleAction
+import com.xneon.forgix.core.designsystem.ForgixModuleActionPanel
+import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
@@ -71,6 +70,7 @@ fun DroidDoctorScreen(
     val spacing = ForgixThemeTokens.spacing
 
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
+    var loadNonce by remember { mutableIntStateOf(0) }
     var report by remember { mutableStateOf<DiagnosticReport?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -79,6 +79,7 @@ fun DroidDoctorScreen(
         if (uri != null) {
             container.fileRepository.persistDocumentPermission(uri)
             activeUri = uri.toString()
+            loadNonce++
         }
     }
 
@@ -100,7 +101,7 @@ fun DroidDoctorScreen(
         }
     }
 
-    LaunchedEffect(activeUri) {
+    LaunchedEffect(activeUri, loadNonce) {
         val uriStr = activeUri ?: return@LaunchedEffect
         isLoading = true
         errorMessage = null
@@ -121,83 +122,90 @@ fun DroidDoctorScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("DroidDoctor", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    report?.fileName ?: "ROM ZIP Diagnostics & Reports",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = { openLauncher.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Outlined.UploadFile, contentDescription = "Select ROM ZIP")
-            }
-        }
+        ForgixModuleTopBar(
+            title = "DroidDoctor",
+            subtitle = report?.fileName ?: "ROM ZIP Diagnostics & Reports",
+            onBack = onBack
+        )
 
-        when {
-            activeUri == null -> Box(modifier = Modifier.padding(spacing.screenHorizontal, 16.dp)) {
-                ForgixEmptyState(
-                    icon = Icons.Outlined.HealthAndSafety,
-                    title = "Select a ROM ZIP to diagnose",
-                    message = "Validates archive readability, checks Zip-Slip paths, detects OTA/ROM layout, inspects boot.img headers, computes SHA-256, and exports a Markdown diagnostic report.",
-                    actionLabel = "Select ROM ZIP",
-                    onActionClick = { openLauncher.launch(arrayOf("*/*")) }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(spacing.screenHorizontal, 6.dp, spacing.screenHorizontal, 24.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing.itemGap)
+        ) {
+            item(key = "actions", contentType = "action_panel") {
+                ForgixModuleActionPanel(
+                    description = "Run streaming integrity, layout, Zip-Slip, boot.img header, and SHA-256 diagnostics on any ROM ZIP.",
+                    primaryActions = buildList {
+                        add(
+                            ForgixModuleAction(
+                                label = "Diagnose ROM ZIP",
+                                icon = Icons.Outlined.Search,
+                                primary = true,
+                                onClick = { openLauncher.launch(arrayOf("*/*")) }
+                            )
+                        )
+                        val currentRep = report
+                        if (currentRep != null) {
+                            add(
+                                ForgixModuleAction(
+                                    label = "Export Report",
+                                    icon = Icons.Outlined.Save,
+                                    onClick = {
+                                        exportLauncher.launch("${currentRep.fileName.substringBeforeLast('.')}_doctor_report.md")
+                                    }
+                                )
+                            )
+                        }
+                    },
+                    capabilityNote = "Static diagnostics only • Never claims a ROM is safe to flash"
                 )
             }
-            isLoading -> ForgixLoadingState("Running streaming ROM diagnostics…")
-            errorMessage != null -> Box(modifier = Modifier.padding(spacing.screenHorizontal, 12.dp)) {
-                ForgixErrorState("DroidDoctor error", errorMessage!!)
-            }
-            report != null -> {
+
+            if (isLoading) {
+                item(key = "loading", contentType = "state") {
+                    ForgixLoadingState("Running streaming ROM diagnostics…")
+                }
+            } else if (errorMessage != null) {
+                item(key = "error", contentType = "state") {
+                    ForgixErrorState("DroidDoctor error", errorMessage!!)
+                }
+            } else if (report != null) {
                 val r = report!!
                 val sem = ForgixThemeTokens.semantic
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(spacing.screenHorizontal, 8.dp, spacing.screenHorizontal, 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(spacing.itemGap)
-                ) {
-                    item {
-                        ForgixCard {
-                            Text(r.detectedLayout, style = MaterialTheme.typography.titleMedium)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            ForgixMetricRow("File Size", Formatters.formatBytes(r.fileSizeBytes), monospaceValue = true)
-                            ForgixMetricRow("Entries Scanned", r.entryCount.toString(), monospaceValue = true)
-                            ForgixMetricRow("Errors / Warnings", "${r.errorCount} / ${r.warningCount}", monospaceValue = true)
-                            ForgixMetricRow("SHA-256", r.sha256.take(24) + "…", monospaceValue = true)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { exportLauncher.launch("${r.fileName.substringBeforeLast('.')}_doctor_report.md") },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Export Report")
-                                }
-                                OutlinedButton(onClick = {
-                                    ForgixActions.copyToClipboard(context, "Diagnostic report", DroidDoctorEngine.formatMarkdownReport(r))
-                                }) {
-                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Copy")
-                                }
+                item(key = "summary", contentType = "card") {
+                    ForgixCard {
+                        Text(r.detectedLayout, style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        ForgixMetricRow("File Size", Formatters.formatBytes(r.fileSizeBytes), monospaceValue = true)
+                        ForgixMetricRow("Entries Scanned", r.entryCount.toString(), monospaceValue = true)
+                        ForgixMetricRow("Errors / Warnings", "${r.errorCount} / ${r.warningCount}", monospaceValue = true)
+                        ForgixMetricRow("SHA-256", r.sha256.take(24) + "…", monospaceValue = true)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { exportLauncher.launch("${r.fileName.substringBeforeLast('.')}_doctor_report.md") },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export Report")
+                            }
+                            OutlinedButton(onClick = {
+                                ForgixActions.copyToClipboard(context, "Diagnostic report", DroidDoctorEngine.formatMarkdownReport(r))
+                            }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copy")
                             }
                         }
                     }
+                }
 
-                    if (r.androidMetadata.isNotEmpty()) {
-                        item {
+                if (r.androidMetadata.isNotEmpty()) {
+                    item(key = "ota_meta", contentType = "card") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             ForgixSectionHeader("Android OTA Metadata")
-                            Spacer(modifier = Modifier.height(4.dp))
                             ForgixCard {
                                 r.androidMetadata.forEach { (k, v) ->
                                     ForgixMetricRow(k, v, monospaceValue = true)
@@ -205,25 +213,39 @@ fun DroidDoctorScreen(
                             }
                         }
                     }
+                }
 
-                    item { ForgixSectionHeader("Diagnostic Findings (${r.findings.size})") }
-                    items(r.findings) { f ->
-                        val (fg, bg) = when (f.severity) {
-                            DiagnosticSeverity.ERROR -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.errorContainer
-                            DiagnosticSeverity.WARNING -> sem.warning to sem.warningContainer
-                            DiagnosticSeverity.INFO -> sem.info to sem.infoContainer
-                            DiagnosticSeverity.UNSUPPORTED -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-                        ForgixCard {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(f.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                ForgixStatusPill(f.severity.label, fg, bg)
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                item(key = "findings_hdr", contentType = "header") {
+                    ForgixSectionHeader("Diagnostic Findings (${r.findings.size})")
+                }
+                items(r.findings, contentType = { "finding" }) { f ->
+                    val (fg, bg) = when (f.severity) {
+                        DiagnosticSeverity.ERROR -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.errorContainer
+                        DiagnosticSeverity.WARNING -> sem.warning to sem.warningContainer
+                        DiagnosticSeverity.INFO -> sem.info to sem.infoContainer
+                        DiagnosticSeverity.UNSUPPORTED -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainerHigh
                     }
+                    ForgixCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(f.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ForgixStatusPill(f.severity.label, fg, bg)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                item(key = "idle", contentType = "empty") {
+                    ForgixEmptyState(
+                        icon = Icons.Outlined.HealthAndSafety,
+                        title = "Ready to diagnose a ROM package",
+                        message = "Tap Diagnose ROM ZIP to inspect structure, Zip-Slip safety, OTA metadata, and embedded boot.img headers."
+                    )
                 }
             }
         }

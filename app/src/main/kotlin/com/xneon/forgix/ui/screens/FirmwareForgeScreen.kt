@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,12 +17,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +44,9 @@ import com.xneon.forgix.core.designsystem.ForgixEmptyState
 import com.xneon.forgix.core.designsystem.ForgixErrorState
 import com.xneon.forgix.core.designsystem.ForgixLoadingState
 import com.xneon.forgix.core.designsystem.ForgixMetricRow
+import com.xneon.forgix.core.designsystem.ForgixModuleAction
+import com.xneon.forgix.core.designsystem.ForgixModuleActionPanel
+import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
@@ -76,6 +76,7 @@ fun FirmwareForgeScreen(
 ) {
     val spacing = ForgixThemeTokens.spacing
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
+    var loadNonce by remember { mutableIntStateOf(0) }
     var fileName by remember { mutableStateOf("FirmwareForge") }
     var fileSize by remember { mutableStateOf(0L) }
     var analysis by remember { mutableStateOf<FirmwareAnalysis?>(null) }
@@ -89,10 +90,20 @@ fun FirmwareForgeScreen(
         if (uri != null) {
             container.fileRepository.persistDocumentPermission(uri)
             activeUri = uri.toString()
+            loadNonce++
         }
     }
 
-    LaunchedEffect(activeUri) {
+    val hexPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            container.fileRepository.persistDocumentPermission(uri)
+            onOpenHexViewer(uri.toString())
+        }
+    }
+
+    LaunchedEffect(activeUri, loadNonce) {
         val uriStr = activeUri ?: return@LaunchedEffect
         val uri = Uri.parse(uriStr)
         isLoading = true
@@ -133,51 +144,59 @@ fun FirmwareForgeScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("FirmwareForge", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (activeUri != null) "$fileName • ${Formatters.formatBytes(fileSize)}" else "DTB, DTBO, ELF & MBN Analyzer",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            activeUri?.let { uri ->
-                IconButton(onClick = { onOpenHexViewer(uri) }) {
-                    Icon(Icons.Outlined.Code, contentDescription = "Open Hex Viewer")
+        ForgixModuleTopBar(
+            title = "FirmwareForge",
+            subtitle = if (activeUri != null) "$fileName • ${Formatters.formatBytes(fileSize)}" else "DTB, DTBO, ELF & MBN Analyzer",
+            onBack = onBack,
+            actions = activeUri?.let { uri ->
+                {
+                    IconButton(onClick = { onOpenHexViewer(uri) }) {
+                        Icon(Icons.Outlined.Code, contentDescription = "Open Hex Viewer")
+                    }
                 }
             }
-            IconButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Outlined.UploadFile, contentDescription = "Pick firmware file")
-            }
+        )
+
+        Column(modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = 4.dp)) {
+            ForgixModuleActionPanel(
+                description = "Inspect DTB, DTBO, ELF32/ELF64, or Qualcomm MBN headers, or jump straight into the streaming Hex Viewer.",
+                primaryActions = listOf(
+                    ForgixModuleAction(
+                        label = "Inspect",
+                        icon = Icons.Outlined.Search,
+                        primary = true,
+                        onClick = { picker.launch(arrayOf("*/*")) }
+                    ),
+                    ForgixModuleAction(
+                        label = "Hex Viewer",
+                        icon = Icons.Outlined.Code,
+                        onClick = {
+                            val current = activeUri
+                            if (current != null) onOpenHexViewer(current)
+                            else hexPicker.launch(arrayOf("*/*"))
+                        }
+                    )
+                ),
+                capabilityNote = "Read-only bounded 16 MiB parser • Repacking DTB/DTBO/ELF/MBN not supported"
+            )
         }
 
+        Spacer(modifier = Modifier.height(6.dp))
+
         when {
-            activeUri == null -> Box(modifier = Modifier.padding(spacing.screenHorizontal, 16.dp)) {
+            activeUri == null -> Column(modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = 8.dp)) {
                 ForgixEmptyState(
                     icon = Icons.Outlined.Build,
-                    title = "Select a firmware binary",
-                    message = "Deep structural parsing for Flattened Device Tree (DTB), Android DTBO tables, ELF32/ELF64 segments/sections/symbols, and Qualcomm MBN images (bounded 16 MiB sample).",
-                    actionLabel = "Select Firmware File",
-                    onActionClick = { picker.launch(arrayOf("*/*")) }
+                    title = "Ready to analyze firmware binaries",
+                    message = "Select a DTB, DTBO, ELF, or MBN file via Inspect, or open any binary directly in the Hex Viewer."
                 )
             }
             isLoading -> ForgixLoadingState("Parsing firmware structure…")
-            errorMessage != null -> Box(modifier = Modifier.padding(spacing.screenHorizontal, 12.dp)) {
+            errorMessage != null -> Column(modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = 8.dp)) {
                 ForgixErrorState("Analysis failed", errorMessage!!)
             }
             analysis != null -> when (val res = analysis!!) {
-                is FirmwareAnalysis.Unsupported -> Box(modifier = Modifier.padding(spacing.screenHorizontal, 16.dp)) {
+                is FirmwareAnalysis.Unsupported -> Column(modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = 8.dp)) {
                     ForgixEmptyState(
                         icon = Icons.Outlined.Code,
                         title = "Not a recognized firmware format",

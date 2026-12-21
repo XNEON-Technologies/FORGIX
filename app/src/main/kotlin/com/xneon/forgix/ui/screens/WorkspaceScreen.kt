@@ -27,7 +27,6 @@ import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +49,8 @@ import com.xneon.forgix.core.designsystem.ForgixCard
 import com.xneon.forgix.core.designsystem.ForgixConfirmDialog
 import com.xneon.forgix.core.designsystem.ForgixEmptyState
 import com.xneon.forgix.core.designsystem.ForgixMetricRow
+import com.xneon.forgix.core.designsystem.ForgixModuleAction
+import com.xneon.forgix.core.designsystem.ForgixModuleActionPanel
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.engine.Formatters
@@ -160,61 +161,63 @@ fun WorkspaceScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.itemGap)
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("ROMWorkspace", style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "Manage scoped-storage engineering project folders.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Button(onClick = { folderPicker.launch(null) }) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("New")
-                }
+        item(key = "ws_header", contentType = "header") {
+            Column {
+                Text("ROMWorkspace", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "Manage scoped-storage engineering project folders.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
-        item {
+        item(key = "ws_actions", contentType = "action_panel") {
+            ForgixModuleActionPanel(
+                description = "Create a workspace from any SAF folder, browse files, or import/export project metadata directly.",
+                primaryActions = listOf(
+                    ForgixModuleAction(
+                        label = "New Workspace",
+                        icon = Icons.Outlined.Add,
+                        primary = true,
+                        onClick = { folderPicker.launch(null) }
+                    ),
+                    ForgixModuleAction(
+                        label = "File Manager",
+                        icon = Icons.Outlined.FolderOpen,
+                        onClick = onOpenFileManager
+                    )
+                ),
+                capabilityNote = "Scoped-storage SAF folders • Removing a project never deletes files on disk"
+            )
+        }
+
+        item(key = "ws_storage", contentType = "card") {
             ForgixCard {
                 ForgixMetricRow("Linked Workspaces", workspaces.size.toString(), monospaceValue = true)
                 ForgixMetricRow("Device Available", Formatters.formatBytes(storageSnapshot.deviceAvailableBytes), monospaceValue = true)
-                ForgixMetricRow("FORGIX Cache / Temp", "${Formatters.formatBytes(storageSnapshot.cacheBytes)} / ${Formatters.formatBytes(storageSnapshot.tempBytes)}", monospaceValue = true)
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onOpenFileManager,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Open Integrated SAF File Manager")
-                }
+                ForgixMetricRow(
+                    "FORGIX Cache / Temp",
+                    "${Formatters.formatBytes(storageSnapshot.cacheBytes)} / ${Formatters.formatBytes(storageSnapshot.tempBytes)}",
+                    monospaceValue = true
+                )
             }
         }
 
-        item {
+        item(key = "ws_list_hdr", contentType = "header") {
             ForgixSectionHeader(title = "Projects (${workspaces.size})")
         }
 
         if (workspaces.isEmpty()) {
-            item {
+            item(key = "ws_empty", contentType = "empty") {
                 ForgixEmptyState(
                     icon = Icons.Outlined.Workspaces,
                     title = "No workspaces created",
-                    message = "Link a folder via Android Storage Access Framework to organize ROM images, firmware files, and logs as a persistent project.",
-                    actionLabel = "Create Workspace",
-                    onActionClick = { folderPicker.launch(null) }
+                    message = "Tap New Workspace above to link a folder via Android Storage Access Framework."
                 )
             }
         } else {
-            items(workspaces, key = { it.id }) { ws ->
+            items(workspaces, key = { it.id }, contentType = { "workspace" }) { ws ->
                 val isLast = ws.id == lastWorkspaceId
                 ForgixCard(onClick = { onOpenWorkspaceFiles(ws) }) {
                     Row(
@@ -250,27 +253,58 @@ fun WorkspaceScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = {
-                            importTargetWs = ws
-                            importFileLauncher.launch(arrayOf("*/*"))
-                        }) {
-                            Icon(Icons.Outlined.UploadFile, contentDescription = "Import file")
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                importTargetWs = ws
+                                importFileLauncher.launch(arrayOf("*/*"))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Import", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = {
-                            workspaceToEdit = ws
-                            editWsName = ws.name
-                            editWsDesc = ws.description
-                        }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Rename project")
+                        OutlinedButton(
+                            onClick = {
+                                workspaceToEdit = ws
+                                editWsName = ws.name
+                                editWsDesc = ws.description
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Edit", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = {
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(onClick = {
                             exportTargetWs = ws
                             exportManifestLauncher.launch("${ws.name.replace(' ', '_')}_forgix_workspace.json")
                         }) {
-                            Icon(Icons.Outlined.FileDownload, contentDescription = "Export project JSON")
+                            Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Export JSON")
                         }
-                        IconButton(onClick = { workspaceToRemove = ws }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Unlink workspace")
+                        TextButton(onClick = { workspaceToRemove = ws }) {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }

@@ -22,10 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xneon.forgix.ForgixContainer
+import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.engine.DroidTerminalEngine
 import com.xneon.forgix.core.engine.TerminalEnvSnapshot
@@ -60,14 +61,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-private val quickTerminalCmds = listOf("help", "ls", "pwd", "df", "uname", "about")
+private val quickTerminalCmds = listOf("help", "ls", "pwd", "df", "uname", "history", "about")
 
 @Composable
 fun DroidTerminalScreen(
     container: ForgixContainer,
     workspaces: List<WorkspaceRecord>,
     lastWorkspaceId: String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenWorkspace: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -87,7 +89,10 @@ fun DroidTerminalScreen(
             TerminalEntry(
                 id = UUID.randomUUID().toString(),
                 command = "banner",
-                output = "XNEON FORGIX DroidTerminal — controlled non-root environment.\nWorkspace: ${activeWorkspace?.name ?: "None linked"}\nType \"help\" for available commands.",
+                output = "XNEON FORGIX DroidTerminal — controlled non-root environment.\n" +
+                    "Privileged commands (su, sudo, dd, fastboot, flash, rm, chmod) are blocked.\n" +
+                    "Workspace: ${activeWorkspace?.name ?: "None linked (tap folder icon to link)"}\n" +
+                    "Type \"help\" for available commands.",
                 isError = false,
                 timestampMillis = System.currentTimeMillis()
             )
@@ -148,31 +153,25 @@ fun DroidTerminalScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+        ForgixModuleTopBar(
+            title = "DroidTerminal",
+            subtitle = activeWorkspace?.let { "Workspace: ${it.name} (non-root)" } ?: "Non-root controlled environment",
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = onOpenWorkspace) {
+                    Icon(Icons.Outlined.FolderOpen, contentDescription = "Manage workspaces")
+                }
+                IconButton(onClick = {
+                    val transcript = entries.joinToString("\n\n") { "$ ${it.command}\n${it.output}" }
+                    ForgixActions.copyToClipboard(context, "Terminal output", transcript)
+                }) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy terminal output")
+                }
+                IconButton(onClick = { entries.clear() }) {
+                    Icon(Icons.Outlined.DeleteSweep, contentDescription = "Clear terminal")
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("DroidTerminal", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    activeWorkspace?.let { "Workspace: ${it.name}" } ?: "No workspace linked (non-root)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = {
-                val transcript = entries.joinToString("\n\n") { "$ ${it.command}\n${it.output}" }
-                ForgixActions.copyToClipboard(context, "Terminal output", transcript)
-            }) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy terminal output")
-            }
-            IconButton(onClick = { entries.clear() }) {
-                Icon(Icons.Outlined.DeleteSweep, contentDescription = "Clear terminal")
-            }
-        }
+        )
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = spacing.screenHorizontal, vertical = 4.dp),
@@ -180,6 +179,11 @@ fun DroidTerminalScreen(
         ) {
             items(quickTerminalCmds) { cmd ->
                 AssistChip(onClick = { runCommand(cmd) }, label = { Text(cmd) })
+            }
+            if (activeWorkspace == null) {
+                item(key = "link_ws") {
+                    AssistChip(onClick = onOpenWorkspace, label = { Text("Link Workspace") })
+                }
             }
         }
 

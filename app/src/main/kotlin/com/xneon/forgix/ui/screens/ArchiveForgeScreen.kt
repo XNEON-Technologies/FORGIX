@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,13 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
@@ -33,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +37,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +56,9 @@ import com.xneon.forgix.core.designsystem.ForgixEmptyState
 import com.xneon.forgix.core.designsystem.ForgixErrorState
 import com.xneon.forgix.core.designsystem.ForgixLoadingState
 import com.xneon.forgix.core.designsystem.ForgixMetricRow
+import com.xneon.forgix.core.designsystem.ForgixModuleAction
+import com.xneon.forgix.core.designsystem.ForgixModuleActionPanel
+import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
@@ -74,6 +74,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private enum class ArchiveOpenIntent { BROWSE, UNPACK }
+
 @Composable
 fun ArchiveForgeScreen(
     container: ForgixContainer,
@@ -86,9 +88,12 @@ fun ArchiveForgeScreen(
     val spacing = ForgixThemeTokens.spacing
 
     var activeUriString by remember(initialUri) { mutableStateOf(initialUri) }
+    var loadNonce by remember { mutableIntStateOf(0) }
+    var pendingOpenIntent by remember { mutableStateOf(ArchiveOpenIntent.BROWSE) }
     var metadata by remember { mutableStateOf<ArchiveMetadata?>(null) }
     var stagedFile by remember { mutableStateOf<File?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+    var loadingMessage by remember { mutableStateOf("Inspecting archive entries…") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var searchQuery by remember { mutableStateOf("") }
@@ -99,9 +104,15 @@ fun ArchiveForgeScreen(
 
     var pendingExtractAll by remember { mutableStateOf(false) }
     var showCreateZipDialog by remember { mutableStateOf(false) }
-    var createSources by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var createSources by remember { mutableStateOf<List<Pair<String, Uri>>>(emptyList()) }
+    var createSourceLabel by remember { mutableStateOf("") }
+    var createWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var zipOutputName by remember { mutableStateOf("archive.zip") }
     var zipCompressionLevel by remember { mutableIntStateOf(6) }
+
+    DisposableEffect(Unit) {
+        onDispose { stagedFile?.delete() }
+    }
 
     val openArchiveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -109,6 +120,7 @@ fun ArchiveForgeScreen(
         if (uri != null) {
             container.fileRepository.persistDocumentPermission(uri)
             activeUriString = uri.toString()
+            loadNonce++
         }
     }
 
@@ -173,8 +185,46 @@ fun ArchiveForgeScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            createSources = uris
+            val mapped = uris.map { uri ->
+                container.fileRepository.persistDocumentPermission(uri)
+                val (name, _) = container.fileRepository.queryBasicMeta(uri)
+                name to uri
+            }
+            createSources = mapped
+            createSourceLabel = "${mapped.size} file(s)"
+            createWarnings = emptyList()
+            zipOutputName = "archive.zip"
             showCreateZipDialog = true
+        }
+    }
+
+    val createZipFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistTreePermission(treeUri)
+        val folderLabel = container.fileRepository.describeTreeLabel(treeUri)
+        isLoading = true
+        loadingMessage = "Scanning folder \"$folderLabel\"…"
+        errorMessage = null
+        scope.launch {
+            runCatching {
+                container.fileRepository.collectFilesRecursively(treeUri)
+            }.onSuccess { (entries, warnings) ->
+                if (entries.isEmpty()) {
+                    errorMessage = "Selected folder \"$folderLabel\" contains no readable files to archive."
+                } else {
+                    createSources = entries.map { it.relativePath to it.uri }
+                    createSourceLabel = "$folderLabel (${entries.size} file(s))"
+                    createWarnings = warnings
+                    val safeBase = folderLabel.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "archive" }
+                    zipOutputName = "$safeBase.zip"
+                    showCreateZipDialog = true
+                }
+            }.onFailure { err ->
+                errorMessage = err.message ?: "Failed to scan folder."
+            }
+            isLoading = false
         }
     }
 
@@ -185,14 +235,18 @@ fun ArchiveForgeScreen(
         container.fileRepository.persistTreePermission(treeUri)
         val rootDocUri = container.fileRepository.treeRootDocumentUri(treeUri)
         val destLabel = container.fileRepository.describeTreeLabel(treeUri)
-        val chosenName = zipOutputName.trim().let { if (it.lowercase().endsWith(".zip")) it else "$it.zip" }
+        val chosenName = zipOutputName.trim().let {
+            if (it.isBlank()) "archive.zip"
+            else if (it.lowercase().endsWith(".zip")) it else "$it.zip"
+        }
         val sourcesSnapshot = createSources.toList()
+        val labelSnapshot = createSourceLabel
         val level = zipCompressionLevel
         createSources = emptyList()
 
         container.taskManager.submit(
             name = "Create ZIP Archive",
-            inputLabel = "${sourcesSnapshot.size} file(s)",
+            inputLabel = labelSnapshot.ifBlank { "${sourcesSnapshot.size} file(s)" },
             outputLocation = "$destLabel / $chosenName",
             totalBytes = null
         ) { ctx ->
@@ -202,11 +256,10 @@ fun ArchiveForgeScreen(
                 desiredName = chosenName,
                 mimeType = "application/zip"
             )
-            val sourcePairs = sourcesSnapshot.map { uri ->
-                val (name, _) = container.fileRepository.queryBasicMeta(uri)
-                name to { container.fileRepository.openInputStream(uri) }
+            val sourcePairs = sourcesSnapshot.map { (relPath, uri) ->
+                relPath to { container.fileRepository.openInputStream(uri) }
             }
-            val totalExpected = sourcesSnapshot.sumOf { container.fileRepository.queryBasicMeta(it).second }
+            val totalExpected = sourcesSnapshot.sumOf { container.fileRepository.queryBasicMeta(it.second).second }
             val result = try {
                 container.fileRepository.openOutputStream(outUri).use { out ->
                     ArchiveEngine.createZip(
@@ -229,10 +282,13 @@ fun ArchiveForgeScreen(
         onOpenActivity()
     }
 
-    LaunchedEffect(activeUriString) {
+    LaunchedEffect(activeUriString, loadNonce) {
         val uriStr = activeUriString ?: return@LaunchedEffect
+        val intent = pendingOpenIntent
+        pendingOpenIntent = ArchiveOpenIntent.BROWSE
         val uri = Uri.parse(uriStr)
         isLoading = true
+        loadingMessage = "Inspecting archive entries…"
         errorMessage = null
         metadata = null
         selectedPaths = emptySet()
@@ -268,10 +324,19 @@ fun ArchiveForgeScreen(
         }.onSuccess { (meta, temp) ->
             metadata = meta
             stagedFile = temp
+            isLoading = false
+            if (intent == ArchiveOpenIntent.UNPACK) {
+                if (!meta.format.supportsExtraction) {
+                    errorMessage = "Unsupported or non-extractable archive format (${meta.format.displayName})."
+                } else {
+                    pendingExtractAll = true
+                    extractDestLauncher.launch(null)
+                }
+            }
         }.onFailure { err ->
             errorMessage = err.message ?: "Unable to inspect archive."
+            isLoading = false
         }
-        isLoading = false
     }
 
     val filteredEntries = remember(metadata, searchQuery) {
@@ -284,75 +349,68 @@ fun ArchiveForgeScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        ForgixModuleTopBar(
+            title = "ArchiveForge",
+            subtitle = metadata?.fileName ?: "Unpack archives & pack ZIPs safely",
+            onBack = onBack
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(spacing.screenHorizontal, 6.dp, spacing.screenHorizontal, 24.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing.itemGap)
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("ArchiveForge", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    metadata?.fileName ?: "Browse, extract & create archives",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            item(key = "actions", contentType = "action_panel") {
+                ForgixModuleActionPanel(
+                    description = "Pick an archive to unpack directly, or pick a folder / multiple files to pack a ZIP preserving relative paths.",
+                    primaryActions = listOf(
+                        ForgixModuleAction(
+                            label = "Unpack",
+                            icon = Icons.Outlined.Unarchive,
+                            primary = true,
+                            onClick = {
+                                pendingOpenIntent = ArchiveOpenIntent.UNPACK
+                                openArchiveLauncher.launch(arrayOf("*/*"))
+                            }
+                        ),
+                        ForgixModuleAction(
+                            label = "Pack Folder",
+                            icon = Icons.Outlined.CreateNewFolder,
+                            onClick = { createZipFolderLauncher.launch(null) }
+                        )
+                    ),
+                    secondaryActions = listOf(
+                        ForgixModuleAction(
+                            label = "Browse Archive",
+                            icon = Icons.Outlined.Search,
+                            onClick = {
+                                pendingOpenIntent = ArchiveOpenIntent.BROWSE
+                                openArchiveLauncher.launch(arrayOf("*/*"))
+                            }
+                        ),
+                        ForgixModuleAction(
+                            label = "Pack Files",
+                            icon = Icons.Outlined.UploadFile,
+                            onClick = { createZipFilesLauncher.launch(arrayOf("*/*")) }
+                        )
+                    ),
+                    capabilityNote = "Unpacks ZIP/TAR/GZ/XZ/BZ2/BR/ZST/LZ4/7Z • Creates ZIP only (Zip-Slip & bomb protected)"
                 )
             }
-            IconButton(onClick = { createZipFilesLauncher.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Outlined.CreateNewFolder, contentDescription = "Create ZIP")
-            }
-            IconButton(onClick = { openArchiveLauncher.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Outlined.UploadFile, contentDescription = "Open archive")
-            }
-        }
 
-        if (activeUriString == null) {
-            Box(modifier = Modifier.padding(spacing.screenHorizontal, 16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ForgixEmptyState(
-                        icon = Icons.Outlined.Archive,
-                        title = "Open an archive to inspect or extract",
-                        message = "Supports ZIP, TAR, TAR.GZ/XZ/BZ2/ZST, GZIP, XZ, BZIP2, Brotli, ZSTD, LZ4, and 7Z with Zip-Slip & archive-bomb protection.",
-                        actionLabel = "Select Archive",
-                        onActionClick = { openArchiveLauncher.launch(arrayOf("*/*")) }
-                    )
-                    ForgixCard(onClick = { createZipFilesLauncher.launch(arrayOf("*/*")) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Create ZIP Archive", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Pick multiple files via SAF, choose compression level 0–9, and save with SHA-256 verification.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+            if (isLoading) {
+                item(key = "loading", contentType = "state") {
+                    ForgixLoadingState(loadingMessage)
                 }
-            }
-        } else if (isLoading) {
-            ForgixLoadingState("Inspecting archive entries…")
-        } else if (errorMessage != null) {
-            Box(modifier = Modifier.padding(spacing.screenHorizontal, 12.dp)) {
-                ForgixErrorState("Archive error", errorMessage!!)
-            }
-        } else if (metadata != null) {
-            val meta = metadata!!
-            val sem = ForgixThemeTokens.semantic
+            } else if (errorMessage != null) {
+                item(key = "error", contentType = "state") {
+                    ForgixErrorState("ArchiveForge error", errorMessage!!)
+                }
+            } else if (metadata != null) {
+                val meta = metadata!!
+                val sem = ForgixThemeTokens.semantic
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(spacing.screenHorizontal, 8.dp, spacing.screenHorizontal, 24.dp),
-                verticalArrangement = Arrangement.spacedBy(spacing.itemGap)
-            ) {
-                item {
+                item(key = "meta_summary", contentType = "card") {
                     ForgixCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -413,7 +471,7 @@ fun ArchiveForgeScreen(
                 }
 
                 if (meta.entries.size > 1) {
-                    item {
+                    item(key = "filter_field", contentType = "filter") {
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
@@ -425,13 +483,13 @@ fun ArchiveForgeScreen(
                     }
                 }
 
-                item {
+                item(key = "contents_hdr", contentType = "header") {
                     ForgixSectionHeader(
                         title = if (meta.truncatedListing) "Contents (${filteredEntries.size} shown, truncated)" else "Contents (${filteredEntries.size})"
                     )
                 }
 
-                items(filteredEntries, key = { it.path }) { entry ->
+                items(filteredEntries, key = { it.path }, contentType = { "entry" }) { entry ->
                     ArchiveEntryCard(
                         entry = entry,
                         selected = entry.path in selectedPaths,
@@ -467,6 +525,14 @@ fun ArchiveForgeScreen(
                                 previewLoading = false
                             }
                         }
+                    )
+                }
+            } else {
+                item(key = "idle", contentType = "empty") {
+                    ForgixEmptyState(
+                        icon = Icons.Outlined.Archive,
+                        title = "Ready to unpack or pack archives",
+                        message = "Tap Unpack to extract an archive, Pack Folder to zip a directory tree, Browse Archive to inspect/preview entries, or Pack Files for individual files."
                     )
                 }
             }
@@ -508,6 +574,13 @@ fun ArchiveForgeScreen(
             title = { Text("Create ZIP (${createSources.size} file(s))") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (createSourceLabel.isNotBlank()) {
+                        Text(
+                            "Source: $createSourceLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     OutlinedTextField(
                         value = zipOutputName,
                         onValueChange = { zipOutputName = it },
@@ -522,6 +595,9 @@ fun ArchiveForgeScreen(
                         valueRange = 0f..9f,
                         steps = 8
                     )
+                    createWarnings.forEach { warn ->
+                        Text(warn, style = MaterialTheme.typography.labelSmall, color = ForgixThemeTokens.semantic.warning)
+                    }
                 }
             },
             confirmButton = {

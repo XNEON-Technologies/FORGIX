@@ -597,7 +597,8 @@ fun ForgixAppRoot(
                     container = container,
                     workspaces = workspaceDomain,
                     lastWorkspaceId = if (settings.rememberLastWorkspace) settings.lastWorkspaceId else null,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onOpenWorkspace = { navigateTopLevel(ForgixRoutes.WORKSPACE) }
                 )
             }
         }
