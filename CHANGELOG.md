@@ -2,6 +2,13 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.0.0-rc1] — Phase 6 (QA, Docs & Release Candidate)
+
+### Added
+- **QA Edge-Case Test Suite** (`Phase6EdgeCaseTest`): Empty/truncated inputs, unsupported header versions, duplicate ZIP entry collision handling, DroidDoctor Zip-Slip & missing `transfer.list` checks, coroutine cancellation test, and module registry verification.
+- **Release Pipeline** (`.github/workflows/release.yml`): Tag/manual workflow with tests, lint, optional encrypted-secret signing (`ANDROID_KEYSTORE_*`), R8 release APK assembly, SHA-256 checksum generation, and artifact upload.
+- Updated `README.md`, `ARCHITECTURE.md`, and bumped version to `1.0.0-rc1` (`versionCode 1000`, channel `Release Candidate`).
+
 ## [0.5.0-alpha] — Phase 5 (Advanced Dashboard, Task Manager & Help Center)
 
 ### Added

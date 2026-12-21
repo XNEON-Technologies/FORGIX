@@ -12,14 +12,14 @@ android {
         applicationId = "com.xneon.forgix"
         minSdk = 29
         targetSdk = 35
-        versionCode = 100
-        versionName = "0.1.0-alpha"
+        versionCode = 1000
+        versionName = "1.0.0-rc1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
 
-        buildConfigField("String", "RELEASE_CHANNEL", "\"Alpha\"")
+        buildConfigField("String", "RELEASE_CHANNEL", "\"Release Candidate\"")
         buildConfigField("String", "OFFICIAL_WEBSITE", "\"https://xneon.store\"")
         buildConfigField("String", "GITHUB_REPOSITORY", "\"https://github.com/XNEON-Technologies/FORGIX\"")
         buildConfigField("String", "LICENSE_NAME", "\"GNU General Public License v3.0\"")

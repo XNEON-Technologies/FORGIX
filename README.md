@@ -2,72 +2,62 @@
 
 **Engineer Without Limits.**
 
-XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack Compose, and Material 3 by **XNEON Technologies** (Developed By **Shivansh Ranjan Tripathi**).
+XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack Compose, and Material 3 by **XNEON Technologies** (**Developed By Shivansh Ranjan Tripathi**).
 
 - **Application ID**: `com.xneon.forgix`
+- **Version**: `1.0.0-rc1` (Release Candidate)
 - **Minimum Android**: Android 10 (API 29)
 - **Target Architecture**: ARM64 (`arm64-v8a`)
 - **License**: [GNU General Public License v3.0](LICENSE)
-- **Website**: [https://xneon.store](https://xneon.store)
+- **Official Website**: [https://xneon.store](https://xneon.store)
 - **Repository**: [https://github.com/XNEON-Technologies/FORGIX](https://github.com/XNEON-Technologies/FORGIX)
-- **Build Policy**: **GitHub Actions cloud runners only** (no local Android compilation required).
+- **Build Policy**: **GitHub Actions cloud runners ONLY** — no local Android compilation.
 
 ---
 
-## Current Status — Phase 1 (Foundation & Inspection)
+## Complete Feature Matrix (v1.0.0-rc1)
 
-Only genuinely implemented and tested capabilities are listed as available.
+All 9 modules are implemented and marked `AVAILABLE` in [ModuleRegistry.kt](core/engine/src/main/kotlin/com/xneon/forgix/core/engine/ModuleRegistry.kt) with honest documentation of exact sub-feature boundaries:
 
-### Implemented in Phase 1
-- **Application Foundation & Identity**: Multi-module Gradle project (`:app`, `:core:model`, `:core:engine`, `:core:designsystem`, `:core:data`), custom geometric vector logo, adaptive & monochrome launcher icons, splash screen, and 3-page onboarding.
-- **Material 3 Theme Engine**: Dark engineering default with XNEON Orange accent, Light/Dark/System modes, 5 accent palettes (XNEON Orange, Blue, Purple, Green, Red), Android 12+ Dynamic Color toggle, Compact/Comfortable interface density, animations toggle, and live appearance preview.
-- **Navigation & Global Search**: 5-tab bottom navigation (`Home`, `Tools`, `Workspace`, `Activity`, `Settings`) with back stack state preservation and global search across modules, recent files, workspaces, settings, and supported formats.
-- **Home Dashboard**: Header with search/activity badge/settings, welcome card, 6 functional quick actions, all 9 engineering module cards with honest status badges, recent activity, and real Android API system information.
-- **Integrated SAF File Manager**: Browse user-selected Storage Access Framework folders, sort (name/size/date, asc/desc), filter/search, create folders, rename, non-destructive streaming copy/move with size verification, delete with confirmation, multi-select mode, and properties inspection. Strictly honors scoped storage (no `MANAGE_EXTERNAL_STORAGE`).
-- **Streaming File Inspector & Hex Viewer**: Reads bounded samples (up to 8 KiB) for magic-byte identification, 1 KiB paginated hex/ASCII viewer with offset jump, 16 KiB UTF-8 text preview, and background streaming SHA-256 checksum tasks.
-- **ROMWorkspace (Foundation)**: Create, open, annotate, and unlink persistent SAF project workspaces with Room storage and storage usage stats.
-- **Unified Task Manager (`Activity`)**: Room-backed task history enforcing configured concurrency limits, byte-accurate progress (never faked), cooperative cancellation, and optional notifications.
-- **Complete Settings (A–G)** persisted in Jetpack DataStore + **About FORGIX** screen with exact credits, GPLv3 license details, open-source acknowledgements, and explicit manual GitHub Releases update check.
-- **GitHub Actions CI**: `.github/workflows/android-build.yml` runs unit tests, Android Lint, debug APK assembly, checksum verification, and artifact uploads.
+| Module | Status | Implemented Capabilities |
+| --- | --- | --- |
+| **BootForge** | `AVAILABLE` | `boot.img` / `init_boot.img` / `recovery.img` (`v0–v4`) & `vendor_boot.img` (`v3–v4`) inspection, component unpack with SHA-256 metadata, component replacement, and page-aligned repack. |
+| **ImageForge** | `AVAILABLE` | Android Sparse chunk table inspection (`RAW`, `FILL`, `DONT_CARE`, `CRC32`), streaming sparse↔raw conversion, Brotli `.new.dat.br` decompression, and `transfer.list` (`v1–v4`) raw partition IMG reconstruction. |
+| **PayloadForge** | `AVAILABLE` | CrAU OTA `payload.bin` protobuf manifest decoder, partition/op listing, selective & full extraction (`REPLACE`, `REPLACE_BZ`, `REPLACE_XZ`, `REPLACE_ZSTD`, `ZERO`, `DISCARD`) with SHA-256 verification. Delta ops honestly reported as unsupported. |
+| **PartitionForge** | `AVAILABLE` | Read-only `super.img` `LpMetadataGeometry` + `LpMetadataHeader` v10.x parsing (groups, partitions, extents) and streaming logical partition extraction (`LINEAR` / `ZERO` extents). |
+| **FirmwareForge** | `AVAILABLE` | Bounds-validated DTB (header, memreserve, nodes, properties, strings), DTBO table & entry validation, ELF32/ELF64 (PH, SH, `.shstrtab`, `.symtab`/`.dynsym`), MBN (ELF-wrapped & legacy v3–v7), and paginated hex viewer. |
+| **ArchiveForge** | `AVAILABLE` | Streaming browse, preview, selective & full extraction for `ZIP`, `TAR`, `TAR.GZ`, `TAR.XZ`, `TAR.BZ2`, `TAR.ZST`, `GZIP`, `XZ`, `BZIP2`, `Brotli`, `ZSTD`, `LZ4` (framed), and `7Z`. Multi-file ZIP creation (levels 0–9) with SHA-256. Zip-Slip, symlink & archive-bomb protection. |
+| **DroidDoctor** | `AVAILABLE` | Streaming ROM ZIP diagnostics, layout detection, Zip-Slip path checks, `META-INF/com/android/metadata`, `boot.img` header check, SHA-256, `ERROR`/`WARNING`/`INFO`/`UNSUPPORTED` report export (Markdown). Never claims static checks guarantee flashing safety. |
+| **DroidTerminal** | `AVAILABLE` | Controlled non-root, workspace-aware developer shell (`help`, `ls`, `pwd`, `stat`, `inspect`, `hash`, `hex`, `strings`, `unzip-list`, `df`, `uname`, `echo`, `history`, `about`, `clear`). Explicitly blocks privileged/destructive commands (`su`, `sudo`, `dd`, `fastboot`, `flash`, `rm`, etc.). |
+| **ROMWorkspace** | `AVAILABLE` | Create, rename, edit notes, unlink, import files, browse via integrated SAF File Manager, and export workspace JSON metadata. |
 
----
-
-## Supported Format Inspection (Phase 1)
-
-| Format | Module | Phase 1 Status | Planned |
-| --- | --- | --- | --- |
-| Android Boot Image (`ANDROID!`, v0–v4) | BootForge | Magic & header field inspection | Component extract & repack (Phase 3) |
-| Vendor Boot Image (`VNDRBOOT`, v3–v4) | BootForge | Magic & header field inspection | Component extract & repack (Phase 3) |
-| Android Sparse Image (`0xED26FF3A`) | ImageForge | Header & estimated raw size | Sparse ↔ raw conversion (Phase 3) |
-| OTA Payload (`CrAU`) | PayloadForge | Header & signature offsets | Manifest decode & extract (Phase 3) |
-| Dynamic Partition (`super.img` `LpMetadataGeometry`) | PartitionForge | Geometry header at `0x0` / `0x1000` | Logical partition table & extract (Phase 3) |
-| DTB (`0xD00DFEED`) / DTBO (`0xD7B7AB1E`) | FirmwareForge | Header inspection | Tree/entry parsing (Phase 2) |
-| ELF / ELF-wrapped `.mbn` | FirmwareForge | Class, endianness, arch, type | MBN hash segments & symbols (Phase 2) |
-| ZIP, APK, GZIP, XZ, 7Z, TAR, ZSTD, LZ4, BZIP2 | ArchiveForge | Magic-byte detection | Browse, extract, create (Phase 2) |
-| Brotli (`.br`) | ArchiveForge | Extension hint only (no fixed magic) | Decompression (Phase 2) |
-| Logs / Props / Text / JSON / XML / Scripts | DroidDoctor | UTF-8 text & hex preview | Diagnostics (Phase 4) |
-
-Planned modules not yet implemented (`DroidDoctor`, `DroidTerminal`, archive extraction/creation, boot/image/payload/partition extraction & repacking) are explicitly marked **Inspect Only** or **Planned** in the app with no simulated functionality.
+### Core Application Features
+- **Material 3 Theme Engine**: Dark obsidian + XNEON Orange default, Light/Dark/System, 5 accent palettes, Dynamic Color (API 31+), Compact/Comfortable density, reduced-motion toggle, live preview.
+- **SAF File Manager**: Browse, sort, filter, create folder, rename, non-destructive streaming copy/move with size check, delete confirmation, multi-select, hex/text preview.
+- **Unified Task Manager (`Activity`)**: Room-backed history, real byte-measured progress, exact duration, concurrency limit (1–4), cooperative cancellation, optional notifications.
+- **Global Search & In-App Help Center**: Search across modules, formats, recent files, workspaces, and settings; built-in troubleshooting FAQ & permissions guide.
+- **Settings (A–G)** persisted via Jetpack DataStore + **About FORGIX** screen with exact required credits & manual GitHub Releases update check.
 
 ---
 
-## Building (Remote GitHub Actions Only)
+## Building & Testing (GitHub Actions Only)
 
-XNEON FORGIX is configured to build exclusively on GitHub-hosted runners:
+All builds, unit tests, Android Lint, and R8 release checks run exclusively on GitHub-hosted Ubuntu runners:
 
-1. Push to `main` or `dev/**`, open a pull request to `main`, or manually trigger **Android CI Build** (`workflow_dispatch`) under the repository **Actions** tab.
-2. Download the built debug APK from the `XNEON-FORGIX-debug-apk` workflow artifact.
-3. Optional: Run **Manual Release Build Check** to verify unsigned release R8/ProGuard shrinking.
+1. **Android CI Build** (`.github/workflows/android-build.yml`) — runs automatically on push/PR to `main` and `dev/**`, uploads `XNEON-FORGIX-debug-apk` and `XNEON-FORGIX-ci-reports`.
+2. **Manual Release Build Check** (`.github/workflows/manual-release-check.yml`) — verifies R8/ProGuard minified unsigned release APK.
+3. **Release Pipeline** (`.github/workflows/release.yml`) — tag (`v*`) or manual dispatch; supports optional encrypted GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) with SHA-256 checksums.
 
 ---
 
-## Known Limitations (Phase 1)
+## Known Limitations
 
-- No boot/ramdisk/payload/super extraction or repacking yet (scheduled for Phase 3).
-- No archive browsing/extraction/creation yet (scheduled for Phase 2).
-- No native C++/NDK/JNI layer (`libforgix_native`) yet; pure Kotlin streaming parsers are used in Phase 1 to keep CI fast and unit-testable.
-- Only English UI strings are provided in Phase 1.
-- No automatic partition flashing, root operations, or bootloader modifications.
+- Incremental OTA delta operations (`SOURCE_COPY`, `BSDIFF`, `BROTLI_BSDIFF`, `PUFFDIFF`, `ZUCCHINI`) and incremental `transfer.list` patch commands require base partition images from a device and are intentionally reported as unsupported.
+- `ArchiveForge` creates **ZIP** archives; creation of TAR/7Z/XZ formats is not included in `1.0.0-rc1`.
+- Replacing payloads inside AVB-signed `boot.img` v4 invalidates the original cryptographic boot signature (re-signing is not bundled).
+- `super.img` in Android Sparse format must be converted to Raw IMG in ImageForge before opening in PartitionForge.
+- Static diagnostics in DroidDoctor do not guarantee flashing safety or device compatibility.
+- English UI strings only; physical ARM64 device testing should be performed prior to tagging a public stable release.
 
 ---
 
