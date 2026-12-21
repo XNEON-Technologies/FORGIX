@@ -26,6 +26,10 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFile = rootProject.layout.projectDirectory.file("compose_compiler_config.conf")
+}
+
 dependencies {
     api(project(":core:model"))
 

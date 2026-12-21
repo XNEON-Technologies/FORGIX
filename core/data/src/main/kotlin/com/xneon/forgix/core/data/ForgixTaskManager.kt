@@ -166,12 +166,17 @@ class ForgixTaskManager(
             }
 
             try {
+                var lastDbProgressMillis = 0L
                 val execCtx = TaskExecutionContext { bytes, total ->
                     current = current.copy(
                         bytesProcessed = bytes,
                         totalBytes = total ?: current.totalBytes
                     )
-                    taskDao.upsert(TaskEntity.fromDomain(current))
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastDbProgressMillis >= 200L || (total != null && bytes >= total)) {
+                        lastDbProgressMillis = now
+                        taskDao.upsert(TaskEntity.fromDomain(current))
+                    }
                 }
                 val summary = request.work(execCtx)
                 val finished = current.copy(

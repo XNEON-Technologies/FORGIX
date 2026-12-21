@@ -1,14 +1,9 @@
 package com.xneon.forgix.core.designsystem
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ripple
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Build
@@ -49,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +63,9 @@ fun moduleIconFor(id: ModuleId): ImageVector = when (id) {
     ModuleId.ROMWORKSPACE -> Icons.Outlined.FolderOpen
 }
 
+/**
+ * Lightweight, zero-jank card using native hardware Surface ripple and memoized BorderStroke.
+ */
 @Composable
 fun ForgixCard(
     modifier: Modifier = Modifier,
@@ -86,53 +78,39 @@ fun ForgixCard(
     val shape = MaterialTheme.shapes.medium
     val spacing = ForgixThemeTokens.spacing
     val motionEnabled = ForgixThemeTokens.motionEnabled
-    val interactionSource = remember { MutableInteractionSource() }
-    val resolvedContainer by animateColorAsState(
-        targetValue = containerColor,
-        animationSpec = if (motionEnabled) tween(ForgixMotionSpecs.COLOR_DURATION_MS, easing = ForgixMotionSpecs.StandardEase) else snap(),
-        label = "cardContainer"
-    )
-    val resolvedBorder by animateColorAsState(
-        targetValue = borderColor,
-        animationSpec = if (motionEnabled) tween(ForgixMotionSpecs.COLOR_DURATION_MS, easing = ForgixMotionSpecs.StandardEase) else snap(),
-        label = "cardBorder"
-    )
+    val border = remember(borderColor) { BorderStroke(1.dp, borderColor) }
 
-    val clickModifier = if (onClick != null) {
-        Modifier
-            .forgixPressScale(interactionSource)
-            .clip(shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(bounded = true),
-                onClick = onClick
-            )
-    } else {
-        Modifier
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clickModifier),
-        shape = shape,
-        color = resolvedContainer,
-        border = BorderStroke(1.dp, resolvedBorder)
-    ) {
-        Column(
-            modifier = Modifier
-                .then(
-                    if (animateSize && motionEnabled) {
-                        Modifier.animateContentSize(
-                            animationSpec = tween(200, easing = ForgixMotionSpecs.StandardEase)
-                        )
-                    } else {
-                        Modifier
-                    }
+    val columnMod = Modifier
+        .then(
+            if (animateSize && motionEnabled) {
+                Modifier.animateContentSize(
+                    animationSpec = tween(160, easing = ForgixMotionSpecs.StandardEase)
                 )
-                .padding(spacing.cardPadding),
-            content = content
+            } else {
+                Modifier
+            }
         )
+        .padding(spacing.cardPadding)
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            border = border
+        ) {
+            Column(modifier = columnMod, content = content)
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            border = border
+        ) {
+            Column(modifier = columnMod, content = content)
+        }
     }
 }
 
@@ -175,27 +153,16 @@ fun ForgixStatusPill(
     background: Color,
     modifier: Modifier = Modifier
 ) {
-    val motionEnabled = ForgixThemeTokens.motionEnabled
-    val fg by animateColorAsState(
-        targetValue = foreground,
-        animationSpec = if (motionEnabled) tween(ForgixMotionSpecs.COLOR_DURATION_MS, easing = ForgixMotionSpecs.StandardEase) else snap(),
-        label = "pillFg"
-    )
-    val bg by animateColorAsState(
-        targetValue = background,
-        animationSpec = if (motionEnabled) tween(ForgixMotionSpecs.COLOR_DURATION_MS, easing = ForgixMotionSpecs.StandardEase) else snap(),
-        label = "pillBg"
-    )
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(bg)
+            .background(background)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = fg,
+            color = foreground,
             maxLines = 1,
             softWrap = false
         )
@@ -327,7 +294,7 @@ fun ForgixLoadingState(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(28.dp),
                     strokeWidth = 2.5.dp,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -342,14 +309,9 @@ fun ForgixLoadingState(
         ForgixCard {
             ForgixPlaceholderBar(height = 14.dp, widthFraction = 0.55f)
             Spacer(modifier = Modifier.height(8.dp))
-            ForgixPlaceholderBar(height = 12.dp, widthFraction = 0.92f)
+            ForgixPlaceholderBar(height = 12.dp, widthFraction = 0.90f)
             Spacer(modifier = Modifier.height(6.dp))
-            ForgixPlaceholderBar(height = 12.dp, widthFraction = 0.70f)
-        }
-        ForgixCard {
-            ForgixPlaceholderBar(height = 14.dp, widthFraction = 0.42f)
-            Spacer(modifier = Modifier.height(8.dp))
-            ForgixPlaceholderBar(height = 12.dp, widthFraction = 0.85f)
+            ForgixPlaceholderBar(height = 12.dp, widthFraction = 0.68f)
         }
     }
 }
@@ -408,25 +370,7 @@ fun ForgixConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val motionEnabled = ForgixThemeTokens.motionEnabled
-    var appeared by remember { mutableStateOf(!motionEnabled) }
-    LaunchedEffect(Unit) { appeared = true }
-    val scale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.94f,
-        animationSpec = if (motionEnabled) ForgixMotionSpecs.PressSpring else snap(),
-        label = "dialogScale"
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = if (motionEnabled) tween(160, easing = ForgixMotionSpecs.StandardEase) else snap(),
-        label = "dialogAlpha"
-    )
     AlertDialog(
-        modifier = Modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
         onDismissRequest = onDismiss,
         title = { Text(text = title, style = MaterialTheme.typography.titleLarge) },
         text = { Text(text = message, style = MaterialTheme.typography.bodyMedium) },

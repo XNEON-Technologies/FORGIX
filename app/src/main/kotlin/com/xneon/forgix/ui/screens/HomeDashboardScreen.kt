@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xneon.forgix.core.designsystem.ForgixAnimatedCounter
-import com.xneon.forgix.core.designsystem.ForgixAnimatedEntrance
 import com.xneon.forgix.core.designsystem.ForgixAnimatedProgressBar
 import com.xneon.forgix.core.designsystem.ForgixCard
 import com.xneon.forgix.core.designsystem.ForgixEmptyState
@@ -221,58 +220,56 @@ fun HomeDashboardScreen(
         }
 
         // Live Task & Storage Summary
-        item(key = "home_summary") {
-            ForgixAnimatedEntrance(index = 1) {
-                ForgixCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            ForgixAnimatedCounter(
-                                value = runningCount,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text("Active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            ForgixAnimatedCounter(
-                                value = completedCount,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ForgixThemeTokens.semantic.success
-                            )
-                            Text("Completed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            ForgixAnimatedCounter(
-                                value = failedCount,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text("Failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            ForgixAnimatedCounter(
-                                value = workspaceCount,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text("Projects", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+        item(key = "home_summary", contentType = "summary") {
+            ForgixCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        ForgixAnimatedCounter(
+                            value = runningCount,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text("Active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        ForgixAnimatedCounter(
+                            value = completedCount,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = ForgixThemeTokens.semantic.success
+                        )
+                        Text("Completed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        ForgixAnimatedCounter(
+                            value = failedCount,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text("Failed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        ForgixAnimatedCounter(
+                            value = workspaceCount,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text("Projects", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
 
         // C. Quick Actions
-        item {
+        item(key = "home_quick_actions", contentType = "quick_actions") {
             ForgixSectionHeader(title = "Quick Actions")
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(quickActions) { action ->
+                items(quickActions, key = { it.title }) { action ->
                     ForgixCard(
                         modifier = Modifier.width(146.dp),
                         onClick = action.onClick
@@ -356,7 +353,7 @@ fun HomeDashboardScreen(
                 )
             }
         } else {
-            items(tasks.take(3)) { task ->
+            items(tasks.take(3), key = { "task_${it.id}" }, contentType = { "recent_task" }) { task ->
                 ForgixCard(onClick = onOpenActivity) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -397,7 +394,7 @@ fun HomeDashboardScreen(
                     }
                 }
             }
-            items(recentFiles.take(4)) { file ->
+            items(recentFiles.take(4), key = { "file_${it.uriString}" }, contentType = { "recent_file" }) { file ->
                 ForgixCard(onClick = { onOpenRecentFile(file) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

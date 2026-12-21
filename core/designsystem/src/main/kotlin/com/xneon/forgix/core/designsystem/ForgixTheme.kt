@@ -12,6 +12,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -316,80 +317,56 @@ fun ForgixTheme(
     }
 
     val context = LocalContext.current
-    val targetScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (isDark) forgixDarkColorScheme(accentColor) else forgixLightColorScheme(accentColor)
+    val colorScheme = remember(isDark, accentColor, dynamicColor, context) {
+        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            if (isDark) forgixDarkColorScheme(accentColor) else forgixLightColorScheme(accentColor)
+        }
     }
 
-    val colorScheme = targetScheme.copy(
-        primary = animateForgixColor(targetScheme.primary, animationsEnabled),
-        onPrimary = animateForgixColor(targetScheme.onPrimary, animationsEnabled),
-        primaryContainer = animateForgixColor(targetScheme.primaryContainer, animationsEnabled),
-        onPrimaryContainer = animateForgixColor(targetScheme.onPrimaryContainer, animationsEnabled),
-        background = animateForgixColor(targetScheme.background, animationsEnabled),
-        onBackground = animateForgixColor(targetScheme.onBackground, animationsEnabled),
-        surface = animateForgixColor(targetScheme.surface, animationsEnabled),
-        onSurface = animateForgixColor(targetScheme.onSurface, animationsEnabled),
-        surfaceVariant = animateForgixColor(targetScheme.surfaceVariant, animationsEnabled),
-        onSurfaceVariant = animateForgixColor(targetScheme.onSurfaceVariant, animationsEnabled),
-        surfaceContainerLowest = animateForgixColor(targetScheme.surfaceContainerLowest, animationsEnabled),
-        surfaceContainerLow = animateForgixColor(targetScheme.surfaceContainerLow, animationsEnabled),
-        surfaceContainer = animateForgixColor(targetScheme.surfaceContainer, animationsEnabled),
-        surfaceContainerHigh = animateForgixColor(targetScheme.surfaceContainerHigh, animationsEnabled),
-        surfaceContainerHighest = animateForgixColor(targetScheme.surfaceContainerHighest, animationsEnabled),
-        outline = animateForgixColor(targetScheme.outline, animationsEnabled),
-        outlineVariant = animateForgixColor(targetScheme.outlineVariant, animationsEnabled)
-    )
-
-    val targetSemantic = if (isDark) {
-        ForgixSemanticColors(
-            success = Color(0xFF3FD187),
-            successContainer = Color(0xFF102A20),
-            warning = Color(0xFFF3B144),
-            warningContainer = Color(0xFF2E2210),
-            info = Color(0xFF56A6FF),
-            infoContainer = Color(0xFF10243A),
-            border = Color(0xFF242E3E),
-            codeSurface = Color(0xFF080B10)
-        )
-    } else {
-        ForgixSemanticColors(
-            success = Color(0xFF0F7F48),
-            successContainer = Color(0xFFD8F5E6),
-            warning = Color(0xFFA96200),
-            warningContainer = Color(0xFFFFF0D4),
-            info = Color(0xFF0D5DC2),
-            infoContainer = Color(0xFFDDEBFF),
-            border = Color(0xFFD5DEE8),
-            codeSurface = Color(0xFFEDF1F5)
-        )
+    val semanticColors = remember(isDark) {
+        if (isDark) {
+            ForgixSemanticColors(
+                success = Color(0xFF3FD187),
+                successContainer = Color(0xFF102A20),
+                warning = Color(0xFFF3B144),
+                warningContainer = Color(0xFF2E2210),
+                info = Color(0xFF56A6FF),
+                infoContainer = Color(0xFF10243A),
+                border = Color(0xFF242E3E),
+                codeSurface = Color(0xFF080B10)
+            )
+        } else {
+            ForgixSemanticColors(
+                success = Color(0xFF0F7F48),
+                successContainer = Color(0xFFD8F5E6),
+                warning = Color(0xFFA96200),
+                warningContainer = Color(0xFFFFF0D4),
+                info = Color(0xFF0D5DC2),
+                infoContainer = Color(0xFFDDEBFF),
+                border = Color(0xFFD5DEE8),
+                codeSurface = Color(0xFFEDF1F5)
+            )
+        }
     }
-
-    val semanticColors = ForgixSemanticColors(
-        success = animateForgixColor(targetSemantic.success, animationsEnabled),
-        successContainer = animateForgixColor(targetSemantic.successContainer, animationsEnabled),
-        warning = animateForgixColor(targetSemantic.warning, animationsEnabled),
-        warningContainer = animateForgixColor(targetSemantic.warningContainer, animationsEnabled),
-        info = animateForgixColor(targetSemantic.info, animationsEnabled),
-        infoContainer = animateForgixColor(targetSemantic.infoContainer, animationsEnabled),
-        border = animateForgixColor(targetSemantic.border, animationsEnabled),
-        codeSurface = animateForgixColor(targetSemantic.codeSurface, animationsEnabled)
-    )
 
     val compact = interfaceDensity == InterfaceDensity.COMPACT
-    val spacing = if (compact) {
-        ForgixSpacing(
-            screenHorizontal = 12.dp,
-            sectionGap = 14.dp,
-            cardPadding = 12.dp,
-            itemGap = 8.dp,
-            compactGap = 6.dp,
-            microGap = 3.dp
-        )
-    } else {
-        ForgixSpacing()
+    val spacing = remember(compact) {
+        if (compact) {
+            ForgixSpacing(
+                screenHorizontal = 12.dp,
+                sectionGap = 14.dp,
+                cardPadding = 12.dp,
+                itemGap = 8.dp,
+                compactGap = 6.dp,
+                microGap = 3.dp
+            )
+        } else {
+            ForgixSpacing()
+        }
     }
+    val typography = remember(compact) { forgixTypography(compact) }
 
     CompositionLocalProvider(
         LocalForgixSpacing provides spacing,
@@ -399,7 +376,7 @@ fun ForgixTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = forgixTypography(compact),
+            typography = typography,
             shapes = ForgixShapes,
             content = content
         )

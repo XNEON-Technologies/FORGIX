@@ -2,6 +2,17 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.0.1] — Smoothness & Frame-Pacing Performance Release
+
+### Fixed / Improved
+- **R8-optimized installable release APK** (`XNEON-FORGIX-v1.0.1-r8-debugsigned.apk`, ~4.5 MiB, non-debuggable) attached alongside the raw unsigned R8 APK so users no longer experience the 3–5× slower unoptimized debug interpreter build (66 MiB).
+- **Eliminated full-tree recomposition storms**: Removed 25 root `animateColorAsState` slots in `ForgixTheme`; memoized `colorScheme`, `semanticColors`, `spacing`, and `typography`.
+- **Compose Stability Configuration**: Added `compose_compiler_config.conf` marking pure immutable `:core:model` domain types as stable in both `:core:designsystem` and `:app` to enable recomposition skipping.
+- **Zero-jank cards & emblem**: Upgraded `ForgixCard` to native hardware RenderThread `Surface(onClick)` ripple with memoized `BorderStroke` (removed per-card `animateColorAsState`, `collectIsPressedAsState`, and `graphicsLayer`); removed per-pill `animateColorAsState` in `ForgixStatusPill`; cached `ForgixLogo` paths using `drawWithCache`.
+- **Flat recycled Tools list**: Replaced `AnimatedContent` + non-lazy `Column` + staggered `LaunchedEffect` timers in `ToolsScreen` with flat `LazyColumn` items using stable keys and `contentType`.
+- **Dashboard & Activity smoothness**: Added `key` / `contentType` across `HomeDashboardScreen` lazy items, removed delayed entrance animations, replaced infinite pulsing placeholder loops with static lightweight skeleton bars, tightened transitions to `120 ms` tab fade / `190 ms` push-pop slide+fade, and throttled Room task-progress writes to 200 ms intervals in `ForgixTaskManager`.
+- Fixed explicit `--prerelease` / `--prerelease=false` handling in `.github/workflows/release.yml`.
+
 ## [1.0.0-rc2] — Unified Motion System & Categorized Tools Hub
 
 ### Added / Improved

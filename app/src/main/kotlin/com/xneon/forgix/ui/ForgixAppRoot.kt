@@ -4,8 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -193,26 +190,17 @@ fun ForgixAppRoot(
                 NavigationBar {
                     bottomNavItems.forEach { item ->
                         val selected = currentRoute == item.route
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (selected && motionEnabled) 1.12f else 1f,
-                            animationSpec = if (motionEnabled) ForgixMotionSpecs.NavIconSpring else snap(),
-                            label = "navIconScale_${item.route}"
-                        )
                         NavigationBarItem(
                             selected = selected,
                             onClick = { navigateTopLevel(item.route) },
                             icon = {
                                 val iconVector = if (selected) item.selectedIcon else item.icon
-                                val scaledMod = Modifier.graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
                                 if (item.route == ForgixRoutes.ACTIVITY && activeTaskCount > 0) {
                                     BadgedBox(badge = { Badge { Text(activeTaskCount.toString()) } }) {
-                                        Icon(iconVector, contentDescription = item.label, modifier = scaledMod)
+                                        Icon(iconVector, contentDescription = item.label)
                                     }
                                 } else {
-                                    Icon(iconVector, contentDescription = item.label, modifier = scaledMod)
+                                    Icon(iconVector, contentDescription = item.label)
                                 }
                             },
                             label = { Text(item.label) }
@@ -237,7 +225,7 @@ fun ForgixAppRoot(
                         fadeIn(tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
                             slideInHorizontally(
                                 tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
-                            ) { (it * 0.08f).toInt() }
+                            ) { (it * 0.045f).toInt() }
                     }
                 }
             },
@@ -247,12 +235,12 @@ fun ForgixAppRoot(
                     val isTabSwitch = initialState.destination.route in bottomNavRouteSet &&
                         targetState.destination.route in bottomNavRouteSet
                     if (isTabSwitch) {
-                        fadeOut(tween(120, easing = ForgixMotionSpecs.StandardEase))
+                        fadeOut(tween(90, easing = ForgixMotionSpecs.ExitEase))
                     } else {
-                        fadeOut(tween(ForgixMotionSpecs.TAB_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
+                        fadeOut(tween(120, easing = ForgixMotionSpecs.ExitEase)) +
                             slideOutHorizontally(
                                 tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
-                            ) { -(it * 0.05f).toInt() }
+                            ) { -(it * 0.03f).toInt() }
                     }
                 }
             },
@@ -262,16 +250,16 @@ fun ForgixAppRoot(
                     fadeIn(tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
                         slideInHorizontally(
                             tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
-                        ) { -(it * 0.05f).toInt() }
+                        ) { -(it * 0.03f).toInt() }
                 }
             },
             popExitTransition = {
                 if (!motionEnabled) ExitTransition.None
                 else {
-                    fadeOut(tween(ForgixMotionSpecs.TAB_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)) +
+                    fadeOut(tween(120, easing = ForgixMotionSpecs.ExitEase)) +
                         slideOutHorizontally(
                             tween(ForgixMotionSpecs.SCREEN_DURATION_MS, easing = ForgixMotionSpecs.StandardEase)
-                        ) { (it * 0.08f).toInt() }
+                        ) { (it * 0.045f).toInt() }
                 }
             }
         ) {

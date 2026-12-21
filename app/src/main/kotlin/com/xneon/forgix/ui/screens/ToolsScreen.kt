@@ -1,12 +1,5 @@
 package com.xneon.forgix.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,9 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.xneon.forgix.core.designsystem.ForgixAnimatedEntrance
 import com.xneon.forgix.core.designsystem.ForgixCard
-import com.xneon.forgix.core.designsystem.ForgixMotionSpecs
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.designsystem.ModuleAvailabilityPill
@@ -62,6 +53,16 @@ enum class ToolCategory(val title: String, val chipLabel: String, val moduleIds:
     DEVELOPER_UTILITIES("DEVELOPER UTILITIES", "Utilities", listOf(ModuleId.DROIDTERMINAL))
 }
 
+private sealed interface ToolListItem {
+    val key: String
+    data class Header(val title: String) : ToolListItem {
+        override val key: String = "hdr_$title"
+    }
+    data class ModuleRow(val module: EngineeringModuleDescriptor) : ToolListItem {
+        override val key: String = "mod_${module.id.name}"
+    }
+}
+
 @Composable
 fun ToolsScreen(
     onOpenModule: (ModuleId) -> Unit,
@@ -74,8 +75,16 @@ fun ToolsScreen(
     var selectedCategory by remember { mutableStateOf<ToolCategory?>(null) }
 
     val modulesById = remember { ModuleRegistry.modules.associateBy { it.id } }
-    val visibleCategories = remember(selectedCategory) {
-        if (selectedCategory == null) ToolCategory.entries else listOf(selectedCategory!!)
+    val rows = remember(selectedCategory) {
+        val cats = if (selectedCategory == null) ToolCategory.entries else listOf(selectedCategory!!)
+        buildList {
+            for (cat in cats) {
+                add(ToolListItem.Header(cat.title))
+                for (modId in cat.moduleIds) {
+                    modulesById[modId]?.let { add(ToolListItem.ModuleRow(it)) }
+                }
+            }
+        }
     }
 
     LazyColumn(
@@ -88,7 +97,7 @@ fun ToolsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.itemGap)
     ) {
-        item(key = "tools_header") {
+        item(key = "tools_header", contentType = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -108,48 +117,46 @@ fun ToolsScreen(
             }
         }
 
-        item(key = "tools_quick_cards") {
-            ForgixAnimatedEntrance(index = 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ForgixCard(
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenFilePicker
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Description,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Inspect Any File", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Magic bytes & hex preview",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    ForgixCard(
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenFormatsReference
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatListBulleted,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Format Matrix", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "${ModuleRegistry.supportedFormats.size} tracked formats",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+        item(key = "tools_quick_cards", contentType = "quick_cards") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ForgixCard(
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenFilePicker
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Description,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Inspect Any File", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Magic bytes & hex preview",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                ForgixCard(
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenFormatsReference
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FormatListBulleted,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Format Matrix", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${ModuleRegistry.supportedFormats.size} tracked formats",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        item(key = "tools_category_chips") {
+        item(key = "tools_category_chips", contentType = "chips") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "chip_all") {
                     FilterChip(
@@ -170,35 +177,19 @@ fun ToolsScreen(
             }
         }
 
-        item(key = "tools_categories_content") {
-            AnimatedContent(
-                targetState = visibleCategories,
-                transitionSpec = {
-                    if (motionEnabled) {
-                        fadeIn(tween(180, easing = ForgixMotionSpecs.StandardEase)) togetherWith
-                            fadeOut(tween(120, easing = ForgixMotionSpecs.StandardEase))
-                    } else {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    }
-                },
-                label = "toolsCategoryFilter"
-            ) { categories ->
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
-                    var animIdx = 1
-                    categories.forEach { category ->
-                        ForgixSectionHeader(title = category.title)
-                        category.moduleIds.forEach { modId ->
-                            val module = modulesById[modId] ?: return@forEach
-                            val currentIdx = animIdx++
-                            ForgixAnimatedEntrance(index = currentIdx) {
-                                ToolModuleRowCard(
-                                    module = module,
-                                    onClick = { onOpenModule(module.id) }
-                                )
-                            }
-                        }
-                    }
-                }
+        items(
+            items = rows,
+            key = { it.key },
+            contentType = { if (it is ToolListItem.Header) "section" else "module" }
+        ) { row ->
+            val animMod = if (motionEnabled) Modifier.animateItem() else Modifier
+            when (row) {
+                is ToolListItem.Header -> ForgixSectionHeader(title = row.title, modifier = animMod)
+                is ToolListItem.ModuleRow -> ToolModuleRowCard(
+                    module = row.module,
+                    modifier = animMod,
+                    onClick = { onOpenModule(row.module.id) }
+                )
             }
         }
     }
@@ -207,9 +198,18 @@ fun ToolsScreen(
 @Composable
 private fun ToolModuleRowCard(
     module: EngineeringModuleDescriptor,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    ForgixCard(onClick = onClick) {
+    val extSummary = remember(module.supportedExtensions) {
+        if (module.supportedExtensions.isNotEmpty()) {
+            module.supportedExtensions.joinToString("  •  ") { ".$it" }
+        } else {
+            "Internal FORGIX workspace"
+        }
+    }
+
+    ForgixCard(modifier = modifier, onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -248,11 +248,7 @@ private fun ToolModuleRowCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (module.supportedExtensions.isNotEmpty()) {
-                        module.supportedExtensions.joinToString("  •  ") { ".$it" }
-                    } else {
-                        "Internal FORGIX workspace"
-                    },
+                    text = extSummary,
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
                     color = MaterialTheme.colorScheme.primary
                 )
