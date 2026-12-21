@@ -21,6 +21,10 @@ object ForgixRoutes {
     const val INSPECTOR = "inspector?uri={uri}&tab={tab}"
     const val ARCHIVE_FORGE = "archiveforge?uri={uri}"
     const val FIRMWARE_FORGE = "firmwareforge?uri={uri}"
+    const val BOOT_FORGE = "bootforge?uri={uri}"
+    const val IMAGE_FORGE = "imageforge?uri={uri}"
+    const val PAYLOAD_FORGE = "payloadforge?uri={uri}"
+    const val PARTITION_FORGE = "partitionforge?uri={uri}"
 
     fun settingsDetail(section: SettingsSection): String = "settings/${section.key}"
     fun moduleDetail(id: ModuleId): String = "module/${id.routeKey}"
@@ -40,4 +44,16 @@ object ForgixRoutes {
 
     fun firmwareForge(uriString: String? = null): String =
         if (uriString.isNullOrBlank()) "firmwareforge" else "firmwareforge?uri=${Uri.encode(uriString)}"
+
+    fun bootForge(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "bootforge" else "bootforge?uri=${Uri.encode(uriString)}"
+
+    fun imageForge(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "imageforge" else "imageforge?uri=${Uri.encode(uriString)}"
+
+    fun payloadForge(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "payloadforge" else "payloadforge?uri=${Uri.encode(uriString)}"
+
+    fun partitionForge(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "partitionforge" else "partitionforge?uri=${Uri.encode(uriString)}"
 }

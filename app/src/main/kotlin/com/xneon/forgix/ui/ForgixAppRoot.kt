@@ -47,15 +47,19 @@ import com.xneon.forgix.core.model.TaskStatus
 import com.xneon.forgix.ui.screens.AboutScreen
 import com.xneon.forgix.ui.screens.ActivityScreen
 import com.xneon.forgix.ui.screens.ArchiveForgeScreen
+import com.xneon.forgix.ui.screens.BootForgeScreen
 import com.xneon.forgix.ui.screens.FileInspectorScreen
 import com.xneon.forgix.ui.screens.FileManagerScreen
 import com.xneon.forgix.ui.screens.FirmwareForgeScreen
 import com.xneon.forgix.ui.screens.FormatsReferenceScreen
 import com.xneon.forgix.ui.screens.GlobalSearchScreen
 import com.xneon.forgix.ui.screens.HomeDashboardScreen
+import com.xneon.forgix.ui.screens.ImageForgeScreen
 import com.xneon.forgix.ui.screens.ModuleDetailScreen
 import com.xneon.forgix.ui.screens.OnboardingScreen
 import com.xneon.forgix.ui.screens.OpenSourceLicensesScreen
+import com.xneon.forgix.ui.screens.PartitionForgeScreen
+import com.xneon.forgix.ui.screens.PayloadForgeScreen
 import com.xneon.forgix.ui.screens.SettingsDetailScreen
 import com.xneon.forgix.ui.screens.SettingsScreen
 import com.xneon.forgix.ui.screens.ToolsScreen
@@ -226,6 +230,10 @@ fun ForgixAppRoot(
                             ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
                             ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
                             ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
+                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge())
+                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
+                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
+                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
                             else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
@@ -251,6 +259,10 @@ fun ForgixAppRoot(
                             ModuleId.ROMWORKSPACE -> navigateTopLevel(ForgixRoutes.WORKSPACE)
                             ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge())
                             ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge())
+                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge())
+                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge())
+                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge())
+                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge())
                             else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
@@ -423,6 +435,10 @@ fun ForgixAppRoot(
                         when (id) {
                             ModuleId.ARCHIVEFORGE -> navController.navigate(ForgixRoutes.archiveForge(uri))
                             ModuleId.FIRMWAREFORGE -> navController.navigate(ForgixRoutes.firmwareForge(uri))
+                            ModuleId.BOOTFORGE -> navController.navigate(ForgixRoutes.bootForge(uri))
+                            ModuleId.IMAGEFORGE -> navController.navigate(ForgixRoutes.imageForge(uri))
+                            ModuleId.PAYLOADFORGE -> navController.navigate(ForgixRoutes.payloadForge(uri))
+                            ModuleId.PARTITIONFORGE -> navController.navigate(ForgixRoutes.partitionForge(uri))
                             else -> navController.navigate(ForgixRoutes.moduleDetail(id))
                         }
                     },
@@ -465,6 +481,54 @@ fun ForgixAppRoot(
                     onOpenHexViewer = { targetUri ->
                         navController.navigate(ForgixRoutes.inspector(targetUri, "hex"))
                     }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.BOOT_FORGE,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                BootForgeScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.IMAGE_FORGE,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                ImageForgeScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.PAYLOAD_FORGE,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                PayloadForgeScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.PARTITION_FORGE,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                PartitionForgeScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
                 )
             }
         }

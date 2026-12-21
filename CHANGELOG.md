@@ -2,6 +2,16 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [0.3.0-alpha] — Phase 3 (Android ROM Engineering)
+
+### Added
+- **BootForge** (`AVAILABLE`): Real boot/init_boot/recovery (`v0–v4`) and `vendor_boot` (`v3–v4`) parsing, component unpacking with SHA-256 metadata, component replacement, and page-aligned repacking.
+- **ImageForge** (`AVAILABLE`): Android Sparse chunk table inspection (`RAW`, `FILL`, `DONT_CARE`, `CRC32`), streaming sparse→raw and two-pass streaming raw→sparse conversion (capped 4 MiB RAM coalescing buffer).
+- **DAT.BR & Transfer-List Processing** inside ImageForge: Streaming Brotli decompression (explicitly separated from IMG reconstruction) plus `transfer.list` v1–v4 parsing and raw partition IMG reconstruction (`new`/`zero`/`erase`).
+- **PayloadForge** (`AVAILABLE`): Pure-Kotlin fuzz-safe protobuf wire decoder for AOSP `DeltaArchiveManifest`, partition/op breakdown, selective & full extraction for `REPLACE`, `REPLACE_BZ`, `REPLACE_XZ`, `REPLACE_ZSTD`, `ZERO`, and `DISCARD` with SHA-256 verification and honest reporting of unsupported delta ops.
+- **PartitionForge** (`AVAILABLE`): Read-only `super.img` `LpMetadataGeometry` & `LpMetadataHeader` v10.x parser (groups, partitions, extents) and streaming logical partition extraction (`LINEAR`/`ZERO` extents).
+- Unit test suite `RomEnginesTest` covering boot v3 unpack/repack, sparse round-trip, payload CrAU extraction + SHA-256 check, DAT.BR reconstruction, and `super.img` logical partition extraction.
+
 ## [0.2.0-alpha] — Phase 2 (ArchiveForge & FirmwareForge)
 
 ### Added

@@ -16,63 +16,60 @@ object ModuleRegistry {
         EngineeringModuleDescriptor(
             id = ModuleId.BOOTFORGE,
             name = "BootForge",
-            shortDescription = "Android boot, vendor_boot, init_boot & recovery header inspection.",
-            purpose = "Inspect Android boot image headers (v0–v4) and vendor_boot images safely using streaming reads without modifying original files.",
-            availability = ModuleAvailability.INSPECT_ONLY,
-            targetPhase = "Phase 1 inspect / Phase 3 unpack & repack",
+            shortDescription = "Unpack & repack boot, vendor_boot, init_boot & recovery images.",
+            purpose = "Inspect, unpack components, replace payloads, and repack Android boot images (v0–v4) and vendor_boot images (v3–v4) preserving header metadata and page alignment.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 3 Complete",
             supportsDirectInspect = true,
             supportedExtensions = listOf("img"),
             capabilities = listOf(
-                CapabilityItem("Boot Header Detection (v0–v4)", "Verify ANDROID! magic and read header version, page size, kernel/ramdisk sizes, OS patch level, board name, and cmdline.", true, "Phase 1"),
-                CapabilityItem("Vendor Boot Header Detection", "Verify VNDRBOOT magic and read vendor ramdisk, DTB size, page size, and cmdline.", true, "Phase 1"),
-                CapabilityItem("Component Extraction", "Extract kernel, ramdisk, DTB, and recovery DTBO components.", false, "Phase 3"),
-                CapabilityItem("Repack & Validation", "Repack modified boot images and verify output integrity.", false, "Phase 3")
+                CapabilityItem("Boot & Vendor Boot Parsing", "Validate ANDROID! (v0–v4) and VNDRBOOT (v3–v4) headers and component layouts.", true, "Phase 3"),
+                CapabilityItem("Component Extraction", "Extract kernel, ramdisk, second, recovery_dtbo, dtb, vendor_ramdisk, and bootconfig with SHA-256 digests.", true, "Phase 3"),
+                CapabilityItem("Replace & Aligned Repack", "Replace selected components and repack while preserving page alignment and original metadata.", true, "Phase 3")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.IMAGEFORGE,
             name = "ImageForge",
-            shortDescription = "Android sparse image header analysis and raw image inspection.",
-            purpose = "Detect Android sparse images, inspect block/chunk geometry and estimated raw size, and compute SHA-256 digests without loading large images into RAM.",
-            availability = ModuleAvailability.INSPECT_ONLY,
-            targetPhase = "Phase 1 inspect / Phase 3 convert",
+            shortDescription = "Sparse ↔ raw conversion & DAT.BR transfer-list reconstruction.",
+            purpose = "Inspect Android sparse chunk tables, stream-convert sparse↔raw images, decompress Brotli streams, and reconstruct raw partition images from *.new.dat.br + *.transfer.list.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 3 Complete",
             supportsDirectInspect = true,
-            supportedExtensions = listOf("img", "bin", "raw"),
+            supportedExtensions = listOf("img", "bin", "raw", "br", "dat"),
             capabilities = listOf(
-                CapabilityItem("Sparse Image Detection", "Verify 0xED26FF3A magic, version, block size, total chunks, checksum, and estimated raw size.", true, "Phase 1"),
-                CapabilityItem("Streaming SHA-256 Integrity", "Compute exact SHA-256 digest of partition images with real byte progress and cancellation.", true, "Phase 1"),
-                CapabilityItem("Sparse-to-Raw Conversion", "Stream-convert Android sparse images into raw filesystem images.", false, "Phase 3"),
-                CapabilityItem("Raw-to-Sparse Conversion", "Convert raw images into Android sparse chunks for transport.", false, "Phase 3")
+                CapabilityItem("Sparse Inspection & Conversion", "Inspect RAW/FILL/DONT_CARE/CRC32 chunks and stream-convert sparse ↔ raw with SHA-256.", true, "Phase 3"),
+                CapabilityItem("Brotli Decompression (.dat.br)", "Decompress *.new.dat.br cleanly without confusing raw decompression for reconstructed IMG.", true, "Phase 3"),
+                CapabilityItem("Transfer-List IMG Reconstruction", "Parse transfer.list (v1–v4) and reconstruct raw partition images for full-OTA new/zero/erase commands.", true, "Phase 3")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.PAYLOADFORGE,
             name = "PayloadForge",
-            shortDescription = "OTA payload.bin (CrAU) header detection and metadata inspection.",
-            purpose = "Identify Android A/B OTA payload.bin files and verify format version, manifest size, and metadata signature offsets.",
-            availability = ModuleAvailability.INSPECT_ONLY,
-            targetPhase = "Phase 1 inspect / Phase 3 extract",
+            shortDescription = "OTA payload.bin manifest decode & selective partition extraction.",
+            purpose = "Decode Android A/B OTA payload.bin (CrAU) protobuf manifests, list partitions & operation types, and extract full-OTA partitions with SHA-256 verification.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 3 Complete",
             supportsDirectInspect = true,
             supportedExtensions = listOf("bin"),
             capabilities = listOf(
-                CapabilityItem("CrAU Header Inspection", "Verify CrAU signature, format version, manifest length, and metadata signature size.", true, "Phase 1"),
-                CapabilityItem("Protobuf Partition Listing", "Decode payload manifest protobuf to list partitions, sizes, and hashes.", false, "Phase 3"),
-                CapabilityItem("Partition Extraction", "Stream-extract individual partitions with hash verification.", false, "Phase 3")
+                CapabilityItem("CrAU & Protobuf Manifest", "Inspect format version, block size, dynamic groups, partition sizes, hashes, and operation breakdowns.", true, "Phase 3"),
+                CapabilityItem("Selective Partition Extraction", "Extract supported full-OTA ops (REPLACE, REPLACE_BZ, REPLACE_XZ, REPLACE_ZSTD, ZERO, DISCARD) with SHA-256 verify.", true, "Phase 3"),
+                CapabilityItem("Honest Delta Reporting", "Flags unsupported incremental delta ops (SOURCE_COPY, BSDIFF, BROTLI_BSDIFF, PUFFDIFF, etc.) clearly.", true, "Phase 3")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.PARTITIONFORGE,
             name = "PartitionForge",
-            shortDescription = "Dynamic partition super.img geometry detection and analysis.",
-            purpose = "Detect Android LpMetadataGeometry headers in super.img files and inspect metadata slot count, logical block size, and max metadata size.",
-            availability = ModuleAvailability.INSPECT_ONLY,
-            targetPhase = "Phase 1 inspect / Phase 3 extract",
+            shortDescription = "Dynamic partition super.img liblp inspector & extractor.",
+            purpose = "Inspect Android super.img LP geometry, v10.x metadata header, partition groups, extents, and extract logical partitions safely read-only.",
+            availability = ModuleAvailability.AVAILABLE,
+            targetPhase = "Phase 3 Complete",
             supportsDirectInspect = true,
             supportedExtensions = listOf("img"),
             capabilities = listOf(
-                CapabilityItem("Super Geometry Detection", "Detect LpMetadataGeometry magic (0x616C4467) at offset 0 or 0x1000 and read core geometry fields.", true, "Phase 1"),
-                CapabilityItem("Logical Partition Table", "Parse liblp metadata groups, partitions, and extents.", false, "Phase 3"),
-                CapabilityItem("Logical Image Extraction", "Extract individual logical partition images from super.img.", false, "Phase 3")
+                CapabilityItem("LP Metadata Inspection", "Validate LpMetadataGeometry & LpMetadataHeader v10.x, groups, partitions, and extents.", true, "Phase 3"),
+                CapabilityItem("Logical Partition Extraction", "Stream-extract system, vendor, product, system_ext, odm, and linear/zero extents with SHA-256.", true, "Phase 3")
             )
         ),
         EngineeringModuleDescriptor(
