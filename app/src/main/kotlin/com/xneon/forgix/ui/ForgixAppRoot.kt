@@ -1,0 +1,424 @@
+package com.xneon.forgix.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.xneon.forgix.ForgixContainer
+import com.xneon.forgix.core.designsystem.ForgixThemeTokens
+import com.xneon.forgix.core.model.ForgixSettings
+import com.xneon.forgix.core.model.ModuleId
+import com.xneon.forgix.core.model.SettingsSection
+import com.xneon.forgix.core.model.TaskStatus
+import com.xneon.forgix.ui.screens.AboutScreen
+import com.xneon.forgix.ui.screens.ActivityScreen
+import com.xneon.forgix.ui.screens.FileInspectorScreen
+import com.xneon.forgix.ui.screens.FileManagerScreen
+import com.xneon.forgix.ui.screens.FormatsReferenceScreen
+import com.xneon.forgix.ui.screens.GlobalSearchScreen
+import com.xneon.forgix.ui.screens.HomeDashboardScreen
+import com.xneon.forgix.ui.screens.ModuleDetailScreen
+import com.xneon.forgix.ui.screens.OnboardingScreen
+import com.xneon.forgix.ui.screens.OpenSourceLicensesScreen
+import com.xneon.forgix.ui.screens.SettingsDetailScreen
+import com.xneon.forgix.ui.screens.SettingsScreen
+import com.xneon.forgix.ui.screens.ToolsScreen
+import com.xneon.forgix.ui.screens.WorkspaceScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class BottomNavItem(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val bottomNavItems = listOf(
+    BottomNavItem(ForgixRoutes.HOME, "Home", Icons.Outlined.Home),
+    BottomNavItem(ForgixRoutes.TOOLS, "Tools", Icons.Outlined.Build),
+    BottomNavItem(ForgixRoutes.WORKSPACE, "Workspace", Icons.Outlined.FolderOpen),
+    BottomNavItem(ForgixRoutes.ACTIVITY, "Activity", Icons.Outlined.History),
+    BottomNavItem(ForgixRoutes.SETTINGS, "Settings", Icons.Outlined.Settings)
+)
+
+@Composable
+fun ForgixAppRoot(
+    container: ForgixContainer,
+    initialSettings: ForgixSettings
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val navController = rememberNavController()
+    val motionEnabled = ForgixThemeTokens.motionEnabled
+
+    val settings by container.preferences.settingsFlow.collectAsStateWithLifecycle(initialValue = initialSettings)
+    val recentFiles by container.database.recentFileDao().observeAll()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val tasks by container.taskManager.tasksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val workspaces by container.database.workspaceDao().observeAll()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val recentDomain = remember(recentFiles) { recentFiles.map { it.toDomain() } }
+    val workspaceDomain = remember(workspaces) { workspaces.map { it.toDomain() } }
+    val systemSnapshot = remember { container.systemInfo.collectSystemSnapshot() }
+    var storageSnapshot by remember {
+        mutableStateOf(
+            container.systemInfo.collectStorageSnapshot(container.fileRepository.persistedTreeUris().size)
+        )
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val showBottomBar = currentRoute in bottomNavItems.map { it.route }
+
+    LaunchedEffect(currentRoute) {
+        if (currentRoute == ForgixRoutes.WORKSPACE) {
+            storageSnapshot = withContext(Dispatchers.IO) {
+                container.systemInfo.collectStorageSnapshot(container.fileRepository.persistedTreeUris().size)
+            }
+        }
+    }
+
+    var nextPickerTab by remember { mutableStateOf("overview") }
+    val globalFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            ForgixActions.recordAndOpenPickedFile(
+                scope = scope,
+                container = container,
+                uri = uri,
+                recentFilesLimit = settings.recentFilesLimit
+            ) { uriString ->
+                navController.navigate(ForgixRoutes.inspector(uriString, nextPickerTab))
+            }
+        }
+    }
+
+    fun navigateTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    val startDestination = remember {
+        if (!initialSettings.onboardingCompleted) ForgixRoutes.ONBOARDING
+        else initialSettings.startupScreen.route
+    }
+
+    val activeTaskCount = tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
+
+    Scaffold(
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar {
+                    bottomNavItems.forEach { item ->
+                        NavigationBarItem(
+                            selected = currentRoute == item.route,
+                            onClick = { navigateTopLevel(item.route) },
+                            icon = {
+                                if (item.route == ForgixRoutes.ACTIVITY && activeTaskCount > 0) {
+                                    BadgedBox(badge = { Badge { Text(activeTaskCount.toString()) } }) {
+                                        Icon(item.icon, contentDescription = item.label)
+                                    }
+                                } else {
+                                    Icon(item.icon, contentDescription = item.label)
+                                }
+                            },
+                            label = { Text(item.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier.padding(innerPadding),
+            enterTransition = { if (motionEnabled) fadeIn() else EnterTransition.None },
+            exitTransition = { if (motionEnabled) fadeOut() else ExitTransition.None },
+            popEnterTransition = { if (motionEnabled) fadeIn() else EnterTransition.None },
+            popExitTransition = { if (motionEnabled) fadeOut() else ExitTransition.None }
+        ) {
+            composable(ForgixRoutes.ONBOARDING) {
+                OnboardingScreen(
+                    onFinish = {
+                        scope.launch {
+                            container.preferences.setOnboardingCompleted(true)
+                        }
+                        navController.navigate(settings.startupScreen.route) {
+                            popUpTo(ForgixRoutes.ONBOARDING) { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            composable(ForgixRoutes.HOME) {
+                HomeDashboardScreen(
+                    systemSnapshot = systemSnapshot,
+                    recentFiles = recentDomain,
+                    tasks = tasks,
+                    workspaceCount = workspaceDomain.size,
+                    onOpenFilePicker = {
+                        nextPickerTab = "overview"
+                        globalFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onInspectImagePicker = {
+                        nextPickerTab = "overview"
+                        globalFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onOpenHexViewerPicker = {
+                        nextPickerTab = "hex"
+                        globalFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onOpenFirmwareModule = {
+                        navController.navigate(ForgixRoutes.moduleDetail(ModuleId.FIRMWAREFORGE))
+                    },
+                    onOpenWorkspace = { navigateTopLevel(ForgixRoutes.WORKSPACE) },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
+                    onOpenSearch = { navController.navigate(ForgixRoutes.SEARCH) },
+                    onOpenSettings = { navigateTopLevel(ForgixRoutes.SETTINGS) },
+                    onOpenAllTools = { navigateTopLevel(ForgixRoutes.TOOLS) },
+                    onOpenModule = { id ->
+                        if (id == ModuleId.ROMWORKSPACE) {
+                            navigateTopLevel(ForgixRoutes.WORKSPACE)
+                        } else {
+                            navController.navigate(ForgixRoutes.moduleDetail(id))
+                        }
+                    },
+                    onOpenRecentFile = { record ->
+                        ForgixActions.openFileRespectingPreference(
+                            context = context,
+                            uriString = record.uriString,
+                            mimeType = null,
+                            settings = settings,
+                            onNavigateInspector = { uriStr, tab ->
+                                navController.navigate(ForgixRoutes.inspector(uriStr, tab))
+                            }
+                        )
+                    },
+                    onOpenFileManager = { navController.navigate(ForgixRoutes.fileManager()) }
+                )
+            }
+
+            composable(ForgixRoutes.TOOLS) {
+                ToolsScreen(
+                    onOpenModule = { id ->
+                        if (id == ModuleId.ROMWORKSPACE) {
+                            navigateTopLevel(ForgixRoutes.WORKSPACE)
+                        } else {
+                            navController.navigate(ForgixRoutes.moduleDetail(id))
+                        }
+                    },
+                    onOpenFormatsReference = { navController.navigate(ForgixRoutes.FORMATS) },
+                    onOpenFilePicker = {
+                        nextPickerTab = "overview"
+                        globalFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onOpenSearch = { navController.navigate(ForgixRoutes.SEARCH) }
+                )
+            }
+
+            composable(ForgixRoutes.WORKSPACE) {
+                WorkspaceScreen(
+                    container = container,
+                    workspaces = workspaceDomain,
+                    lastWorkspaceId = if (settings.rememberLastWorkspace) settings.lastWorkspaceId else null,
+                    storageSnapshot = storageSnapshot,
+                    onOpenWorkspaceFiles = { ws ->
+                        scope.launch {
+                            container.database.workspaceDao().touchLastOpened(ws.id, System.currentTimeMillis())
+                            container.preferences.setLastWorkspaceId(ws.id)
+                        }
+                        navController.navigate(ForgixRoutes.fileManager(ws.treeUriString, ws.id))
+                    },
+                    onOpenFileManager = { navController.navigate(ForgixRoutes.fileManager()) }
+                )
+            }
+
+            composable(ForgixRoutes.ACTIVITY) {
+                ActivityScreen(
+                    container = container,
+                    tasks = tasks,
+                    confirmDestructive = settings.confirmDestructiveOperations
+                )
+            }
+
+            composable(ForgixRoutes.SETTINGS) {
+                SettingsScreen(
+                    settings = settings,
+                    onOpenSection = { section -> navController.navigate(ForgixRoutes.settingsDetail(section)) },
+                    onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.SETTINGS_DETAIL,
+                arguments = listOf(navArgument("section") { type = NavType.StringType })
+            ) { entry ->
+                val section = SettingsSection.fromKey(entry.arguments?.getString("section")) ?: SettingsSection.APPEARANCE
+                SettingsDetailScreen(
+                    section = section,
+                    container = container,
+                    settings = settings,
+                    onBack = { navController.popBackStack() },
+                    onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) },
+                    onOpenLicenses = { navController.navigate(ForgixRoutes.LICENSES) }
+                )
+            }
+
+            composable(ForgixRoutes.SEARCH) {
+                GlobalSearchScreen(
+                    recentFiles = recentDomain,
+                    workspaces = workspaceDomain,
+                    onBack = { navController.popBackStack() },
+                    onOpenModule = { id ->
+                        if (id == ModuleId.ROMWORKSPACE) {
+                            navigateTopLevel(ForgixRoutes.WORKSPACE)
+                        } else {
+                            navController.navigate(ForgixRoutes.moduleDetail(id))
+                        }
+                    },
+                    onOpenSetting = { section -> navController.navigate(ForgixRoutes.settingsDetail(section)) },
+                    onOpenRecentFile = { record ->
+                        navController.navigate(ForgixRoutes.inspector(record.uriString, "overview"))
+                    },
+                    onOpenWorkspace = { ws ->
+                        navController.navigate(ForgixRoutes.fileManager(ws.treeUriString, ws.id))
+                    },
+                    onOpenFormats = { navController.navigate(ForgixRoutes.FORMATS) },
+                    onOpenAbout = { navController.navigate(ForgixRoutes.ABOUT) }
+                )
+            }
+
+            composable(ForgixRoutes.ABOUT) {
+                AboutScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenLicenses = { navController.navigate(ForgixRoutes.LICENSES) }
+                )
+            }
+
+            composable(ForgixRoutes.LICENSES) {
+                OpenSourceLicensesScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(ForgixRoutes.FORMATS) {
+                FormatsReferenceScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenModule = { id -> navController.navigate(ForgixRoutes.moduleDetail(id)) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.MODULE_DETAIL,
+                arguments = listOf(navArgument("moduleId") { type = NavType.StringType })
+            ) { entry ->
+                val moduleId = ModuleId.fromRouteKey(entry.arguments?.getString("moduleId")) ?: ModuleId.BOOTFORGE
+                ModuleDetailScreen(
+                    moduleId = moduleId,
+                    recentFiles = recentDomain,
+                    onBack = { navController.popBackStack() },
+                    onPickFileToInspect = {
+                        nextPickerTab = "overview"
+                        globalFilePicker.launch(arrayOf("*/*"))
+                    },
+                    onOpenWorkspace = { navigateTopLevel(ForgixRoutes.WORKSPACE) },
+                    onOpenFileManager = { navController.navigate(ForgixRoutes.fileManager()) },
+                    onOpenRecentFile = { record ->
+                        navController.navigate(ForgixRoutes.inspector(record.uriString, "overview"))
+                    }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.FILE_MANAGER,
+                arguments = listOf(
+                    navArgument("treeUri") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument("workspaceId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { entry ->
+                val treeUri = entry.arguments?.getString("treeUri")
+                FileManagerScreen(
+                    container = container,
+                    settings = settings,
+                    initialTreeUri = treeUri,
+                    onBack = { navController.popBackStack() },
+                    onOpenInspector = { uriStr, tab ->
+                        navController.navigate(ForgixRoutes.inspector(uriStr, tab))
+                    }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.INSPECTOR,
+                arguments = listOf(
+                    navArgument("uri") { type = NavType.StringType },
+                    navArgument("tab") {
+                        type = NavType.StringType
+                        defaultValue = "overview"
+                    }
+                )
+            ) { entry ->
+                val uri = entry.arguments?.getString("uri").orEmpty()
+                val tab = entry.arguments?.getString("tab") ?: "overview"
+                FileInspectorScreen(
+                    container = container,
+                    uriString = uri,
+                    initialTab = tab,
+                    recentFiles = recentDomain,
+                    onBack = { navController.popBackStack() },
+                    onOpenModule = { id -> navController.navigate(ForgixRoutes.moduleDetail(id)) },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+        }
+    }
+}

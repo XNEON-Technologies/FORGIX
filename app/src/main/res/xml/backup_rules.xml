@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="datastore/xneon_forgix_preferences.preferences_pb" />
+    <exclude domain="database" path="xneon_forgix.db" />
+</full-backup-content>

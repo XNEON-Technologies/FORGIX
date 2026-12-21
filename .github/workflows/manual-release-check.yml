@@ -1,0 +1,71 @@
+name: Manual Release Build Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_note:
+        description: "Optional build note for summary"
+        required: false
+        default: "Unsigned release verification"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-check:
+    name: Assemble Unsigned Release APK (R8 Check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 35 & Build Tools 35.0.0
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9 with dependency caching
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble Release APK (Unsigned)
+        run: |
+          gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Verify Release APK & checksum
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: No release APK produced!"
+            exit 1
+          fi
+          APK_SIZE=$(du -h "$APK_PATH" | cut -f1)
+          APK_SHA256=$(sha256sum "$APK_PATH" | cut -d' ' -f1)
+          {
+            echo "### XNEON FORGIX Unsigned Release APK"
+            echo "- **Note**: ${{ inputs.build_note }}"
+            echo "- **File**: \`$(basename "$APK_PATH")\`"
+            echo "- **Size**: \`$APK_SIZE\`"
+            echo "- **SHA-256**: \`$APK_SHA256\`"
+            echo "- **Status**: Unsigned verification build (requires signing before installation)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Unsigned Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XNEON-FORGIX-release-unsigned-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7

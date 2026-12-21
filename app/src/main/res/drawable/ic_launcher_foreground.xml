@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer forged chamfered hexagon -->
+    <path
+        android:pathData="M54,22 L82,38 L82,70 L54,86 L26,70 L26,38 Z"
+        android:strokeColor="#E7ECF3"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter" />
+    <!-- Precision forged F core -->
+    <path
+        android:fillColor="#FF6B1A"
+        android:pathData="M42,72 L42,37 L69,37 L64.5,46.5 L52,46.5 L52,52.5 L63.5,52.5 L59.5,61 L52,61 L52,72 Z" />
+    <!-- Circuit node indicator -->
+    <path
+        android:fillColor="#FF6B1A"
+        android:pathData="M70,66 A3,3 0 1,1 70,65.99 Z" />
+</vector>
