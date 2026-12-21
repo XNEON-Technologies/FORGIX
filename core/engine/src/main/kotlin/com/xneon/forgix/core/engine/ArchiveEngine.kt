@@ -322,11 +322,13 @@ object ArchiveEngine {
                             warnings += "Skipped symlink/special entry: ${entry.name}"
                             continue
                         }
-                        val safePath = sanitizeEntryPath(entry.name).getOrElse { err ->
+                        val safeResult = sanitizeEntryPath(entry.name)
+                        if (safeResult.isFailure) {
                             rejected++
-                            warnings += (err.message ?: "Rejected unsafe path.")
+                            warnings += (safeResult.exceptionOrNull()?.message ?: "Rejected unsafe path.")
                             continue
                         }
+                        val safePath = safeResult.getOrThrow()
                         if (selectedPaths != null && !matchesSelection(safePath, selectedPaths)) {
                             skipped++
                             continue
@@ -382,11 +384,13 @@ object ArchiveEngine {
                             warnings += "Skipped symlink/special TAR entry: ${entry.name}"
                             continue
                         }
-                        val safePath = sanitizeEntryPath(entry.name).getOrElse { err ->
+                        val safeResult = sanitizeEntryPath(entry.name)
+                        if (safeResult.isFailure) {
                             rejected++
-                            warnings += (err.message ?: "Rejected unsafe path.")
+                            warnings += (safeResult.exceptionOrNull()?.message ?: "Rejected unsafe path.")
                             continue
                         }
+                        val safePath = safeResult.getOrThrow()
                         if (selectedPaths != null && !matchesSelection(safePath, selectedPaths)) {
                             skipped++
                             continue
@@ -655,11 +659,13 @@ object ArchiveEngine {
                     rejected++
                     break
                 }
-                val safePath = sanitizeEntryPath(entry.name).getOrElse { err ->
+                val safeResult = sanitizeEntryPath(entry.name)
+                if (safeResult.isFailure) {
                     rejected++
-                    warnings += (err.message ?: "Rejected unsafe path.")
+                    warnings += (safeResult.exceptionOrNull()?.message ?: "Rejected unsafe path.")
                     continue
                 }
+                val safePath = safeResult.getOrThrow()
                 if (selectedPaths != null && !matchesSelection(safePath, selectedPaths)) {
                     skipped++
                     continue
