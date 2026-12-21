@@ -86,6 +86,7 @@ fun ArchiveForgeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val spacing = ForgixThemeTokens.spacing
+    val sem = ForgixThemeTokens.semantic
 
     var activeUriString by remember(initialUri) { mutableStateOf(initialUri) }
     var loadNonce by remember { mutableIntStateOf(0) }
@@ -408,7 +409,6 @@ fun ArchiveForgeScreen(
                 }
             } else if (metadata != null) {
                 val meta = metadata!!
-                val sem = ForgixThemeTokens.semantic
 
                 item(key = "meta_summary", contentType = "card") {
                     ForgixCard {

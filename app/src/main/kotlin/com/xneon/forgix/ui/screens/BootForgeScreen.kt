@@ -80,6 +80,7 @@ fun BootForgeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val spacing = ForgixThemeTokens.spacing
+    val sem = ForgixThemeTokens.semantic
 
     // Single-image mode state (Inspect / Unpack / Replace-and-Repack)
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
@@ -508,7 +509,6 @@ fun BootForgeScreen(
                 }
             } else if (repackDirPlan != null) {
                 val dp = repackDirPlan!!
-                val sem = ForgixThemeTokens.semantic
                 item(key = "dir_summary", contentType = "card") {
                     ForgixCard {
                         Row(
@@ -598,7 +598,6 @@ fun BootForgeScreen(
                 }
             } else if (plan != null) {
                 val p = plan!!
-                val sem = ForgixThemeTokens.semantic
                 item(key = "img_summary", contentType = "card") {
                     ForgixCard {
                         Row(

@@ -68,6 +68,7 @@ fun DroidDoctorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val spacing = ForgixThemeTokens.spacing
+    val sem = ForgixThemeTokens.semantic
 
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
     var loadNonce by remember { mutableIntStateOf(0) }
@@ -172,7 +173,6 @@ fun DroidDoctorScreen(
                 }
             } else if (report != null) {
                 val r = report!!
-                val sem = ForgixThemeTokens.semantic
                 item(key = "summary", contentType = "card") {
                     ForgixCard {
                         Text(r.detectedLayout, style = MaterialTheme.typography.titleMedium)

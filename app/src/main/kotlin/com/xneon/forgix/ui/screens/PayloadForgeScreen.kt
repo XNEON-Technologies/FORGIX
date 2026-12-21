@@ -67,6 +67,7 @@ fun PayloadForgeScreen(
 ) {
     val context = LocalContext.current
     val spacing = ForgixThemeTokens.spacing
+    val sem = ForgixThemeTokens.semantic
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
     var loadNonce by remember { mutableIntStateOf(0) }
     var pendingIntent by remember { mutableStateOf(PayloadFileIntent.INSPECT) }
@@ -219,7 +220,6 @@ fun PayloadForgeScreen(
                 }
             } else if (report != null) {
                 val r = report!!
-                val sem = ForgixThemeTokens.semantic
                 item(key = "summary", contentType = "card") {
                     ForgixCard {
                         ForgixStatusPill(

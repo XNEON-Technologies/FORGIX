@@ -75,6 +75,7 @@ fun ImageForgeScreen(
 ) {
     val context = LocalContext.current
     val spacing = ForgixThemeTokens.spacing
+    val sem = ForgixThemeTokens.semantic
     var tab by remember { mutableIntStateOf(0) }
 
     // Sparse / Raw state
@@ -402,7 +403,6 @@ fun ImageForgeScreen(
                     }
                 } else if (sparseReport != null) {
                     val rep = sparseReport!!
-                    val sem = ForgixThemeTokens.semantic
                     item(key = "img_report", contentType = "card") {
                         ForgixCard {
                             ForgixStatusPill(
