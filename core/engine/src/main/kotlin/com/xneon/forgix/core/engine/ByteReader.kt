@@ -54,14 +54,31 @@ internal object ByteReader {
         return true
     }
 
+    private val HEX_UPPER = "0123456789ABCDEF".toCharArray()
+    private val HEX_LOWER = "0123456789abcdef".toCharArray()
+
     fun toHex(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): String {
         if (offset >= data.size || length <= 0) return ""
         val end = minOf(data.size, offset + length)
-        val sb = StringBuilder((end - offset) * 3)
+        val count = end - offset
+        val chars = CharArray(count * 3 - 1)
+        var outIdx = 0
         for (i in offset until end) {
-            if (i > offset) sb.append(' ')
-            sb.append(String.format(java.util.Locale.US, "%02X", u8(data, i)))
+            if (i > offset) chars[outIdx++] = ' '
+            val v = data[i].toInt() and 0xFF
+            chars[outIdx++] = HEX_UPPER[v ushr 4]
+            chars[outIdx++] = HEX_UPPER[v and 0x0F]
         }
-        return sb.toString()
+        return String(chars)
+    }
+
+    fun toHexLower(data: ByteArray): String {
+        val chars = CharArray(data.size * 2)
+        for (i in data.indices) {
+            val v = data[i].toInt() and 0xFF
+            chars[i * 2] = HEX_LOWER[v ushr 4]
+            chars[i * 2 + 1] = HEX_LOWER[v and 0x0F]
+        }
+        return String(chars)
     }
 }

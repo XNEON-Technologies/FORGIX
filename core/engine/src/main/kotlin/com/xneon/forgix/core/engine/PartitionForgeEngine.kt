@@ -385,7 +385,7 @@ object PartitionForgeEngine {
 
                         val repFile = replacements[origPart.name]
                         if (repFile != null) {
-                            repFile.inputStream().buffered(64 * 1024).use { inp ->
+                            repFile.inputStream().buffered(128 * 1024).use { inp ->
                                 var left = repFile.length()
                                 while (left > 0L) {
                                     currentCoroutineContext().ensureActive()
@@ -399,13 +399,19 @@ object PartitionForgeEngine {
                                     }
                                 }
                             }
-                            val pad = newPart.sizeBytes - repFile.length()
-                            if (pad > 0L) {
-                                val z = ByteArray(pad.toInt())
-                                dstRaf.write(z)
+                            var padRem = newPart.sizeBytes - repFile.length()
+                            if (padRem > 0L) {
+                                val zeros = ByteArray(minOf(padRem, 64L * 1024L).toInt())
+                                while (padRem > 0L) {
+                                    currentCoroutineContext().ensureActive()
+                                    val c = minOf(padRem, zeros.size.toLong()).toInt()
+                                    dstRaf.write(zeros, 0, c)
+                                    padRem -= c
+                                }
                             }
                         } else {
                             // Stream unmodified partition from original super.img extents
+                            var zeroBuf: ByteArray? = null
                             for (ext in origPart.extents) {
                                 currentCoroutineContext().ensureActive()
                                 val extBytes = ext.numSectors * SECTOR_SIZE
@@ -426,7 +432,7 @@ object PartitionForgeEngine {
                                         }
                                     }
                                     LP_TARGET_TYPE_ZERO -> {
-                                        val zeros = ByteArray(64 * 1024)
+                                        val zeros = zeroBuf ?: ByteArray(64 * 1024).also { zeroBuf = it }
                                         var rem = extBytes
                                         while (rem > 0L) {
                                             val c = minOf(rem, zeros.size.toLong()).toInt()
@@ -437,7 +443,7 @@ object PartitionForgeEngine {
                                     }
                                     else -> {
                                         warnings += "Non-linear extent type ${ext.targetType} in ${origPart.name} zero-filled."
-                                        val zeros = ByteArray(64 * 1024)
+                                        val zeros = zeroBuf ?: ByteArray(64 * 1024).also { zeroBuf = it }
                                         var rem = extBytes
                                         while (rem > 0L) {
                                             val c = minOf(rem, zeros.size.toLong()).toInt()

@@ -552,13 +552,15 @@ object BootForgeEngine {
         }
 
         val digest = MessageDigest.getInstance("SHA-256")
-        val dos = DigestOutputStream(outputStream, digest)
+        val outBuf = java.io.BufferedOutputStream(outputStream, 128 * 1024)
         var totalWritten = 0L
+        val padZeroBuf = ByteArray(8192)
 
-        dos.write(headerBytes)
+        outBuf.write(headerBytes)
+        digest.update(headerBytes)
         totalWritten += headerBytes.size
 
-        val buf = ByteArray(BUF_SIZE)
+        val buf = ByteArray(128 * 1024)
         for (id in order) {
             val provider = componentProviders[id] ?: continue
             val (sz, opener) = provider
@@ -570,21 +572,22 @@ object BootForgeEngine {
                     val want = minOf(buf.size.toLong(), sz - compWritten).toInt()
                     val n = input.read(buf, 0, want)
                     if (n <= 0) break
-                    dos.write(buf, 0, n)
+                    outBuf.write(buf, 0, n)
+                    digest.update(buf, 0, n)
                     compWritten += n
                     totalWritten += n
                     onProgress(totalWritten)
                 }
                 val pad = alignUp(compWritten, plan.pageSize) - compWritten
                 if (pad > 0L) {
-                    writeZeros(dos, pad)
+                    writeZerosReused(outBuf, digest, padZeroBuf, pad)
                     totalWritten += pad
                 }
             }
         }
-        dos.flush()
+        outBuf.flush()
 
-        val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        val sha = ByteReader.toHexLower(digest.digest())
         return BootRepackResult(outputName, totalWritten, plan.headerVersion, sha, initialWarnings)
     }
 
@@ -637,12 +640,12 @@ object BootForgeEngine {
         return if (rem == 0L) value else value + (alignment - rem)
     }
 
-    private fun writeZeros(out: OutputStream, count: Long) {
-        val zeros = ByteArray(minOf(count, 8192L).toInt())
+    private fun writeZerosReused(out: OutputStream, digest: MessageDigest, zeros: ByteArray, count: Long) {
         var left = count
         while (left > 0L) {
             val n = minOf(left, zeros.size.toLong()).toInt()
             out.write(zeros, 0, n)
+            digest.update(zeros, 0, n)
             left -= n
         }
     }

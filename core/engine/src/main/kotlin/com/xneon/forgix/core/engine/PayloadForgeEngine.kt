@@ -105,6 +105,7 @@ object PayloadForgeEngine {
 
         var maxEndWritten = 0L
         val zeroBuf = ByteArray(64 * 1024)
+        val copyBuf = ByteArray(maxOf(64 * 1024, blockSize.toInt()))
 
         val srcBaseRaf = sourcePartitionFile?.let { RandomAccessFile(it, "r") }
         try {
@@ -120,11 +121,11 @@ object PayloadForgeEngine {
                                 skippedUnsupported++
                                 continue
                             }
-                            val copyBuf = ByteArray(blockSize.toInt())
                             val srcQueue = ArrayDeque<Pair<Long, Long>>()
                             op.srcExtents.forEach { srcQueue.addLast(it.startBlock to it.numBlocks) }
                             var curSrcBlk = -1L
                             var curSrcRem = 0L
+                            val maxBatchBlocks = maxOf(1L, (copyBuf.size.toLong() / blockSize))
                             for (dstExt in op.dstExtents) {
                                 currentCoroutineContext().ensureActive()
                                 dstRaf.seek(dstExt.startBlock * blockSize)
@@ -136,16 +137,18 @@ object PayloadForgeEngine {
                                         curSrcBlk = next.first
                                         curSrcRem = next.second
                                     }
+                                    val batchBlocks = minOf(dstRem, curSrcRem, maxBatchBlocks)
+                                    val batchBytes = (batchBlocks * blockSize).toInt()
                                     val srcByteOff = curSrcBlk * blockSize
-                                    if (srcByteOff + blockSize > srcBaseRaf.length()) {
+                                    if (srcByteOff + batchBytes > srcBaseRaf.length()) {
                                         throw IOException("SOURCE_COPY offset $srcByteOff exceeds supplied source partition size.")
                                     }
                                     srcBaseRaf.seek(srcByteOff)
-                                    srcBaseRaf.readFully(copyBuf)
-                                    dstRaf.write(copyBuf)
-                                    curSrcBlk++
-                                    curSrcRem--
-                                    dstRem--
+                                    srcBaseRaf.readFully(copyBuf, 0, batchBytes)
+                                    dstRaf.write(copyBuf, 0, batchBytes)
+                                    curSrcBlk += batchBlocks
+                                    curSrcRem -= batchBlocks
+                                    dstRem -= batchBlocks
                                 }
                                 maxEndWritten = maxOf(maxEndWritten, (dstExt.startBlock + dstExt.numBlocks) * blockSize)
                                 onProgress(maxEndWritten, part.sizeBytes.coerceAtLeast(1L))
@@ -181,7 +184,7 @@ object PayloadForgeEngine {
                             if (absOffset < 0L || absOffset + op.dataLength > payloadFile.length()) {
                                 throw IOException("Operation data extends beyond payload.bin bounds.")
                             }
-                            val slice = RafBoundedStream(srcRaf, absOffset, op.dataLength)
+                            val slice = java.io.BufferedInputStream(RafBoundedStream(srcRaf, absOffset, op.dataLength), 64 * 1024)
                             val decoded: InputStream = when (op.type) {
                                 PayloadOpType.REPLACE -> slice
                                 PayloadOpType.REPLACE_BZ -> BZip2CompressorInputStream(slice)
@@ -190,7 +193,6 @@ object PayloadForgeEngine {
                                 else -> slice
                             }
                             decoded.use { stream ->
-                                val buf = ByteArray(64 * 1024)
                                 for (ext in op.dstExtents) {
                                     currentCoroutineContext().ensureActive()
                                     val extStart = ext.startBlock * blockSize
@@ -198,10 +200,10 @@ object PayloadForgeEngine {
                                     dstRaf.seek(extStart)
                                     while (extRem > 0L) {
                                         currentCoroutineContext().ensureActive()
-                                        val want = minOf(extRem, buf.size.toLong()).toInt()
-                                        val n = stream.read(buf, 0, want)
+                                        val want = minOf(extRem, copyBuf.size.toLong()).toInt()
+                                        val n = stream.read(copyBuf, 0, want)
                                         if (n <= 0) break
-                                        dstRaf.write(buf, 0, n)
+                                        dstRaf.write(copyBuf, 0, n)
                                         extRem -= n
                                     }
                                     val writtenHere = extStart + (ext.numBlocks * blockSize - extRem)
@@ -222,8 +224,8 @@ object PayloadForgeEngine {
 
         val finalSize = if (part.sizeBytes > 0L) part.sizeBytes else maxEndWritten
         val digest = MessageDigest.getInstance("SHA-256")
-        outputFile.inputStream().buffered(64 * 1024).use { input ->
-            val buf = ByteArray(64 * 1024)
+        outputFile.inputStream().buffered(128 * 1024).use { input ->
+            val buf = ByteArray(128 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val n = input.read(buf)
@@ -231,7 +233,7 @@ object PayloadForgeEngine {
                 digest.update(buf, 0, n)
             }
         }
-        val actualSha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        val actualSha = ByteReader.toHexLower(digest.digest())
         val expected = part.expectedSha256Hex?.lowercase(Locale.US)
         val matched = expected?.let { it == actualSha }
         if (matched == false) {

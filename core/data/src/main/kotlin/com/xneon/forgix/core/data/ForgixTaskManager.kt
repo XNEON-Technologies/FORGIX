@@ -60,8 +60,8 @@ class ForgixTaskManager(
     val tasksFlow: Flow<List<TaskRecord>> = taskDao.observeAll().map { list -> list.map { it.toDomain() } }
 
     init {
-        ensureNotificationChannel()
         scope.launch {
+            ensureNotificationChannel()
             taskDao.markInterruptedAsCancelled(System.currentTimeMillis())
         }
     }
@@ -167,14 +167,19 @@ class ForgixTaskManager(
 
             try {
                 var lastDbProgressMillis = 0L
+                var lastDbBytes = 0L
                 val execCtx = TaskExecutionContext { bytes, total ->
+                    val effectiveTotal = total ?: current.totalBytes
+                    val minByteStep = if ((effectiveTotal ?: 0L) >= 8L * 1024L * 1024L) 512L * 1024L else 64L * 1024L
                     current = current.copy(
                         bytesProcessed = bytes,
-                        totalBytes = total ?: current.totalBytes
+                        totalBytes = effectiveTotal
                     )
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastDbProgressMillis >= 200L || (total != null && bytes >= total)) {
+                    val reachedEnd = effectiveTotal != null && bytes >= effectiveTotal
+                    if (reachedEnd || (now - lastDbProgressMillis >= 250L && bytes - lastDbBytes >= minByteStep)) {
                         lastDbProgressMillis = now
+                        lastDbBytes = bytes
                         taskDao.upsert(TaskEntity.fromDomain(current))
                     }
                 }

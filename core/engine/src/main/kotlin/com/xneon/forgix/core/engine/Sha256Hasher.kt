@@ -8,7 +8,7 @@ import java.util.Locale
 
 object Sha256Hasher {
 
-    private const val BUFFER_SIZE = 64 * 1024
+    private const val BUFFER_SIZE = 128 * 1024
 
     suspend fun compute(
         stream: InputStream,
@@ -24,12 +24,12 @@ object Sha256Hasher {
             if (read <= 0) break
             digest.update(buffer, 0, read)
             totalRead += read
-            if (totalRead - lastReported >= 256 * 1024L) {
+            if (totalRead - lastReported >= 512 * 1024L) {
                 onProgress(totalRead)
                 lastReported = totalRead
             }
         }
         onProgress(totalRead)
-        return digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        return ByteReader.toHexLower(digest.digest())
     }
 }

@@ -210,8 +210,8 @@ object DatBrEngine {
         }
 
         val digest = MessageDigest.getInstance("SHA-256")
-        outputImgFile.inputStream().buffered(64 * 1024).use { input ->
-            val hBuf = ByteArray(64 * 1024)
+        outputImgFile.inputStream().buffered(128 * 1024).use { input ->
+            val hBuf = ByteArray(128 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val n = input.read(hBuf)
@@ -219,7 +219,7 @@ object DatBrEngine {
                 digest.update(hBuf, 0, n)
             }
         }
-        val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        val sha = ByteReader.toHexLower(digest.digest())
         onProgress(expectedOutputBytes, expectedOutputBytes)
         return DatBrReconstructionResult(
             outputSizeBytes = outputImgFile.length(),

@@ -416,53 +416,84 @@ object CpioRamdiskEngine {
 
         val digest = MessageDigest.getInstance("SHA-256")
         var entriesWritten = 0
-        outputFile.outputStream().use { rawOut ->
-            val dos = DigestOutputStream(rawOut, digest)
-            wrapCompressedOutput(dos, compression).use { out ->
-                var ino = 300_000L
-                val buf = ByteArray(64 * 1024)
-                for (src in sorted) {
-                    currentCoroutineContext().ensureActive()
-                    val perm = src.modeOctal.toIntOrNull(8)?.and(0xFFF)
-                        ?: if (src.isDirectory) 0b111_101_101 else if (src.isSymlink) 0b111_111_111 else 0b110_100_100
-                    val mode = when {
-                        src.isDirectory -> S_IFDIR or perm.toLong()
-                        src.isSymlink -> S_IFLNK or perm.toLong()
-                        else -> S_IFREG or perm.toLong()
-                    }
-                    val nlink = if (src.isDirectory) 2L else 1L
-                    val linkBytes = if (src.isSymlink) (src.symlinkTarget ?: "").toByteArray(Charsets.UTF_8) else null
-                    val actualSize = when {
-                        src.isDirectory -> 0L
-                        src.isSymlink -> linkBytes!!.size.toLong()
-                        else -> src.sizeBytes
-                    }
+        val crcScratch = if (variant == "070702") ByteArray(512 * 1024) else null
+        var overflowTempFile: File? = null
+        val hdrScratch = ByteArray(110)
+        val zeroPad4 = ByteArray(4)
 
-                    // For 070702 (crc), compute 32-bit unsigned byte sum of payload for regular files/symlinks
-                    var tempPayloadFile: File? = null
-                    var crcSum = 0L
-                    if (variant == "070702" && !src.isDirectory && actualSize > 0L) {
-                        if (src.isSymlink) {
-                            for (b in linkBytes!!) crcSum = (crcSum + (b.toInt() and 0xFF)) and 0xFFFFFFFFL
-                        } else {
-                            tempPayloadFile = File.createTempFile("cpio_crc_", ".tmp", outputFile.parentFile)
-                            tempPayloadFile.outputStream().use { tfOut ->
-                                src.openInput?.invoke()?.use { inp ->
-                                    while (true) {
-                                        val r = inp.read(buf)
+        try {
+            outputFile.outputStream().buffered(128 * 1024).use { rawOut ->
+                val dos = DigestOutputStream(rawOut, digest)
+                java.io.BufferedOutputStream(wrapCompressedOutput(dos, compression), 128 * 1024).use { out ->
+                    var ino = 300_000L
+                    val buf = ByteArray(64 * 1024)
+                    for (src in sorted) {
+                        currentCoroutineContext().ensureActive()
+                        val perm = src.modeOctal.toIntOrNull(8)?.and(0xFFF)
+                            ?: if (src.isDirectory) 0b111_101_101 else if (src.isSymlink) 0b111_111_111 else 0b110_100_100
+                        val mode = when {
+                            src.isDirectory -> S_IFDIR or perm.toLong()
+                            src.isSymlink -> S_IFLNK or perm.toLong()
+                            else -> S_IFREG or perm.toLong()
+                        }
+                        val nlink = if (src.isDirectory) 2L else 1L
+                        val linkBytes = if (src.isSymlink) (src.symlinkTarget ?: "").toByteArray(Charsets.UTF_8) else null
+                        val actualSize = when {
+                            src.isDirectory -> 0L
+                            src.isSymlink -> linkBytes!!.size.toLong()
+                            else -> src.sizeBytes
+                        }
+
+                        // For 070702 (crc), stage in reusable 512 KiB RAM scratch when small, or single reused overflow file when large
+                        var crcSum = 0L
+                        var crcInMemoryLen = -1
+                        var useOverflowFile = false
+                        if (variant == "070702" && !src.isDirectory && actualSize > 0L) {
+                            if (src.isSymlink) {
+                                for (b in linkBytes!!) crcSum = (crcSum + (b.toInt() and 0xFF)) and 0xFFFFFFFFL
+                            } else if (actualSize <= crcScratch!!.size.toLong() && src.openInput != null) {
+                                var pos = 0
+                                src.openInput.invoke().use { inp ->
+                                    while (pos < crcScratch.size) {
+                                        val r = inp.read(crcScratch, pos, crcScratch.size - pos)
                                         if (r <= 0) break
-                                        for (i in 0 until r) crcSum = (crcSum + (buf[i].toInt() and 0xFF)) and 0xFFFFFFFFL
-                                        tfOut.write(buf, 0, r)
+                                        var i = pos
+                                        val end = pos + r
+                                        while (i < end) {
+                                            crcSum += (crcScratch[i].toInt() and 0xFF)
+                                            i++
+                                        }
+                                        crcSum = crcSum and 0xFFFFFFFFL
+                                        pos = end
                                     }
                                 }
+                                crcInMemoryLen = pos
+                            } else {
+                                val tf = overflowTempFile ?: File.createTempFile("cpio_crc_shared_", ".tmp", outputFile.parentFile)
+                                    .also { overflowTempFile = it }
+                                tf.outputStream().buffered(64 * 1024).use { tfOut ->
+                                    src.openInput?.invoke()?.use { inp ->
+                                        while (true) {
+                                            val r = inp.read(buf)
+                                            if (r <= 0) break
+                                            var i = 0
+                                            while (i < r) {
+                                                crcSum += (buf[i].toInt() and 0xFF)
+                                                i++
+                                            }
+                                            crcSum = crcSum and 0xFFFFFFFFL
+                                            tfOut.write(buf, 0, r)
+                                        }
+                                    }
+                                }
+                                useOverflowFile = true
                             }
                         }
-                    }
 
-                    try {
                         val nameBytes = (src.relativePath + "\u0000").toByteArray(Charsets.UTF_8)
-                        writeCpioHeader(
+                        writeCpioHeaderFast(
                             out = out,
+                            scratch = hdrScratch,
                             magic = variant,
                             ino = ino++,
                             mode = mode,
@@ -476,66 +507,79 @@ object CpioRamdiskEngine {
                         )
                         out.write(nameBytes)
                         val namePad = pad4(110 + nameBytes.size) - (110 + nameBytes.size)
-                        repeat(namePad) { out.write(0) }
+                        if (namePad > 0) out.write(zeroPad4, 0, namePad)
 
                         if (src.isSymlink && linkBytes!!.isNotEmpty()) {
                             out.write(linkBytes)
                         } else if (!src.isDirectory && actualSize > 0L) {
-                            val opener: () -> InputStream = if (tempPayloadFile != null) {
-                                { tempPayloadFile.inputStream() }
-                            } else {
-                                src.openInput ?: { "".byteInputStream() }
-                            }
-                            opener().use { inp ->
-                                var written = 0L
-                                while (written < actualSize) {
-                                    currentCoroutineContext().ensureActive()
-                                    val want = minOf(buf.size.toLong(), actualSize - written).toInt()
-                                    val n = inp.read(buf, 0, want)
-                                    if (n <= 0) break
-                                    out.write(buf, 0, n)
-                                    written += n
+                            if (crcInMemoryLen >= 0) {
+                                val toWrite = minOf(actualSize, crcInMemoryLen.toLong()).toInt()
+                                if (toWrite > 0) out.write(crcScratch!!, 0, toWrite)
+                                var padLeft = actualSize - toWrite
+                                while (padLeft > 0L) {
+                                    val c = minOf(padLeft, buf.size.toLong()).toInt()
+                                    java.util.Arrays.fill(buf, 0, c, 0.toByte())
+                                    out.write(buf, 0, c)
+                                    padLeft -= c
                                 }
-                                while (written < actualSize) {
-                                    out.write(0)
-                                    written++
+                            } else {
+                                val opener: () -> InputStream = if (useOverflowFile) {
+                                    { overflowTempFile!!.inputStream().buffered(64 * 1024) }
+                                } else {
+                                    src.openInput ?: { "".byteInputStream() }
+                                }
+                                opener().use { inp ->
+                                    var written = 0L
+                                    while (written < actualSize) {
+                                        currentCoroutineContext().ensureActive()
+                                        val want = minOf(buf.size.toLong(), actualSize - written).toInt()
+                                        val n = inp.read(buf, 0, want)
+                                        if (n <= 0) break
+                                        out.write(buf, 0, n)
+                                        written += n
+                                    }
+                                    while (written < actualSize) {
+                                        out.write(0)
+                                        written++
+                                    }
                                 }
                             }
                         }
-                        val dataPad = pad4(actualSize) - actualSize
-                        repeat(dataPad.toInt()) { out.write(0) }
+                        val dataPad = (pad4(actualSize) - actualSize).toInt()
+                        if (dataPad > 0) out.write(zeroPad4, 0, dataPad)
                         entriesWritten++
                         if (entriesWritten % 50 == 0) onProgress(entriesWritten)
-                    } finally {
-                        tempPayloadFile?.delete()
                     }
-                }
 
-                // Mandatory CPIO end-of-archive TRAILER!!! record
-                val trailerName = ("TRAILER!!!\u0000").toByteArray(Charsets.US_ASCII)
-                writeCpioHeader(
-                    out = out,
-                    magic = variant,
-                    ino = 0L,
-                    mode = 0L,
-                    uid = 0L,
-                    gid = 0L,
-                    nlink = 1L,
-                    mtime = 0L,
-                    filesize = 0L,
-                    namesize = trailerName.size,
-                    check = 0L
-                )
-                out.write(trailerName)
-                val trPad = pad4(110 + trailerName.size) - (110 + trailerName.size)
-                repeat(trPad) { out.write(0) }
-                out.flush()
+                    // Mandatory CPIO end-of-archive TRAILER!!! record
+                    val trailerName = ("TRAILER!!!\u0000").toByteArray(Charsets.US_ASCII)
+                    writeCpioHeaderFast(
+                        out = out,
+                        scratch = hdrScratch,
+                        magic = variant,
+                        ino = 0L,
+                        mode = 0L,
+                        uid = 0L,
+                        gid = 0L,
+                        nlink = 1L,
+                        mtime = 0L,
+                        filesize = 0L,
+                        namesize = trailerName.size,
+                        check = 0L
+                    )
+                    out.write(trailerName)
+                    val trPad = pad4(110 + trailerName.size) - (110 + trailerName.size)
+                    if (trPad > 0) out.write(zeroPad4, 0, trPad)
+                    out.flush()
+                }
+                dos.flush()
             }
-            dos.flush()
+        } finally {
+            overflowTempFile?.delete()
         }
         onProgress(entriesWritten)
 
-        val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        val sha = ByteReader.toHexLower(digest.digest())
         val verify = inspect(outputFile)
         return CpioRepackResult(
             compression = compression,
@@ -584,8 +628,19 @@ object CpioRamdiskEngine {
         return ParsedCpioManifest(comp, variant, map)
     }
 
-    private fun writeCpioHeader(
+    private val HEX_LOWER_BYTES = "0123456789abcdef".toByteArray(Charsets.US_ASCII)
+
+    private fun putHex8(dst: ByteArray, offset: Int, value: Long) {
+        var v = value and 0xFFFFFFFFL
+        for (i in 7 downTo 0) {
+            dst[offset + i] = HEX_LOWER_BYTES[(v and 0xFL).toInt()]
+            v = v ushr 4
+        }
+    }
+
+    private fun writeCpioHeaderFast(
         out: OutputStream,
+        scratch: ByteArray,
         magic: String,
         ino: Long,
         mode: Long,
@@ -597,22 +652,21 @@ object CpioRamdiskEngine {
         namesize: Int,
         check: Long
     ) {
-        val hdr = String.format(
-            Locale.US,
-            "%s%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x",
-            magic,
-            ino and 0xFFFFFFFFL,
-            mode and 0xFFFFFFFFL,
-            uid and 0xFFFFFFFFL,
-            gid and 0xFFFFFFFFL,
-            nlink and 0xFFFFFFFFL,
-            mtime and 0xFFFFFFFFL,
-            filesize and 0xFFFFFFFFL,
-            0L, 0L, 0L, 0L,
-            namesize.toLong() and 0xFFFFFFFFL,
-            check and 0xFFFFFFFFL
-        )
-        out.write(hdr.toByteArray(Charsets.US_ASCII))
+        for (i in 0 until 6) scratch[i] = magic[i].code.toByte()
+        putHex8(scratch, 6, ino)
+        putHex8(scratch, 14, mode)
+        putHex8(scratch, 22, uid)
+        putHex8(scratch, 30, gid)
+        putHex8(scratch, 38, nlink)
+        putHex8(scratch, 46, mtime)
+        putHex8(scratch, 54, filesize)
+        putHex8(scratch, 62, 0L)
+        putHex8(scratch, 70, 0L)
+        putHex8(scratch, 78, 0L)
+        putHex8(scratch, 86, 0L)
+        putHex8(scratch, 94, namesize.toLong())
+        putHex8(scratch, 102, check)
+        out.write(scratch, 0, 110)
     }
 
     private fun buildManifestJson(
@@ -640,43 +694,53 @@ object CpioRamdiskEngine {
     private class Lz4LegacyInputStream(private val inp: InputStream) : InputStream() {
         private var headerChecked = false
         private var eof = false
-        private var blockOut = ByteArray(0)
+        private val hdr4 = ByteArray(4)
+        private val singleByte = ByteArray(1)
+        private var compScratch = ByteArray(0)
+        private var blockOut = ByteArray(64 * 1024)
+        private var blockOutLen = 0
         private var blockPos = 0
 
         override fun read(): Int {
-            val b = ByteArray(1)
-            return if (read(b, 0, 1) == 1) (b[0].toInt() and 0xFF) else -1
+            return if (read(singleByte, 0, 1) == 1) (singleByte[0].toInt() and 0xFF) else -1
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (len == 0) return 0
             if (!headerChecked) {
-                val magic = ByteArray(4)
-                if (!readExact(inp, magic) || ByteReader.u32Le(magic, 0) != 0x184C2102L) {
+                if (!readExact(inp, hdr4) || ByteReader.u32Le(hdr4, 0) != 0x184C2102L) {
                     throw IOException("Invalid LZ4 Legacy magic.")
                 }
                 headerChecked = true
             }
-            while (blockPos >= blockOut.size) {
+            while (blockPos >= blockOutLen) {
                 if (eof) return -1
-                val szBuf = ByteArray(4)
-                val r = readExactOrEof(inp, szBuf)
+                val r = readExactOrEof(inp, hdr4)
                 if (r == 0) {
                     eof = true
                     return -1
                 }
                 if (r < 4) throw IOException("Truncated LZ4 legacy block length.")
-                val compLen = ByteReader.u32Le(szBuf, 0)
+                val compLen = ByteReader.u32Le(hdr4, 0)
                 if (compLen == 0x184C2102L) continue // chained legacy stream
                 if (compLen <= 0L || compLen > 16L * 1024L * 1024L) {
                     throw IOException("Invalid LZ4 legacy block size: $compLen")
                 }
-                val comp = ByteArray(compLen.toInt())
-                if (!readExact(inp, comp)) throw IOException("Truncated LZ4 legacy block payload.")
-                blockOut = decodeLz4RawBlock(comp)
+                val compSize = compLen.toInt()
+                if (compScratch.size < compSize) {
+                    compScratch = ByteArray(maxOf(compSize, 256 * 1024))
+                }
+                if (!readExact(inp, compScratch, compSize)) throw IOException("Truncated LZ4 legacy block payload.")
+                val neededGuess = minOf(maxOf(compSize * 3, 64 * 1024), 10 * 1024 * 1024)
+                if (blockOut.size < neededGuess) {
+                    blockOut = ByteArray(neededGuess)
+                }
+                val decoded = decodeLz4RawBlockInto(compScratch, compSize, blockOut)
+                blockOut = decoded.first
+                blockOutLen = decoded.second
                 blockPos = 0
             }
-            val n = minOf(len, blockOut.size - blockPos)
+            val n = minOf(len, blockOutLen - blockPos)
             System.arraycopy(blockOut, blockPos, b, off, n)
             blockPos += n
             return n
@@ -684,26 +748,40 @@ object CpioRamdiskEngine {
     }
 
     private class Lz4LegacyOutputStream(private val out: OutputStream) : OutputStream() {
-        private val rawBlockBuf = ByteArrayOutputStream(256 * 1024)
         private val blockLimit = 4 * 1024 * 1024
+        private var rawBuf = ByteArray(256 * 1024)
+        private var rawLen = 0
+        private var compOutBuf: ByteArray? = null
+        private var hashTable: IntArray? = null
+        private val hdrScratch = ByteArray(4)
         private var headerWritten = false
         private var closed = false
 
+        private fun ensureRawRoom(extra: Int) {
+            val need = rawLen + extra
+            if (need <= rawBuf.size) return
+            val nextCap = minOf(blockLimit, maxOf(need, rawBuf.size * 2))
+            rawBuf = rawBuf.copyOf(nextCap)
+        }
+
         override fun write(b: Int) {
-            rawBlockBuf.write(b)
-            if (rawBlockBuf.size() >= blockLimit) flushBlock()
+            ensureRawRoom(1)
+            rawBuf[rawLen++] = b.toByte()
+            if (rawLen >= blockLimit) flushBlock()
         }
 
         override fun write(b: ByteArray, off: Int, len: Int) {
             var p = off
             var rem = len
             while (rem > 0) {
-                val space = blockLimit - rawBlockBuf.size()
+                val space = blockLimit - rawLen
                 val take = minOf(rem, space)
-                rawBlockBuf.write(b, p, take)
+                ensureRawRoom(take)
+                System.arraycopy(b, p, rawBuf, rawLen, take)
+                rawLen += take
                 p += take
                 rem -= take
-                if (rawBlockBuf.size() >= blockLimit) flushBlock()
+                if (rawLen >= blockLimit) flushBlock()
             }
         }
 
@@ -723,71 +801,86 @@ object CpioRamdiskEngine {
 
         private fun flushBlock() {
             if (!headerWritten) {
-                out.write(byteArrayOf(0x02, 0x21, 0x4C, 0x18))
+                hdrScratch[0] = 0x02; hdrScratch[1] = 0x21; hdrScratch[2] = 0x4C; hdrScratch[3] = 0x18
+                out.write(hdrScratch, 0, 4)
                 headerWritten = true
             }
-            if (rawBlockBuf.size() == 0) return
-            val src = rawBlockBuf.toByteArray()
-            rawBlockBuf.reset()
-            val comp = encodeLz4RawBlock(src)
-            val sz = comp.size
-            out.write(byteArrayOf((sz and 0xFF).toByte(), ((sz ushr 8) and 0xFF).toByte(), ((sz ushr 16) and 0xFF).toByte(), ((sz ushr 24) and 0xFF).toByte()))
-            out.write(comp)
+            val srcLen = rawLen
+            if (srcLen == 0) return
+            rawLen = 0
+            val table = hashTable ?: IntArray(4096) { -1 }.also { hashTable = it }
+            java.util.Arrays.fill(table, -1)
+            val maxCompNeeded = srcLen + srcLen / 128 + 32
+            var cBuf = compOutBuf
+            if (cBuf == null || cBuf.size < maxCompNeeded) {
+                cBuf = ByteArray(maxOf(maxCompNeeded, 256 * 1024))
+                compOutBuf = cBuf
+            }
+            val compSize = encodeLz4RawBlockInto(rawBuf, srcLen, cBuf, table)
+            hdrScratch[0] = (compSize and 0xFF).toByte()
+            hdrScratch[1] = ((compSize ushr 8) and 0xFF).toByte()
+            hdrScratch[2] = ((compSize ushr 16) and 0xFF).toByte()
+            hdrScratch[3] = ((compSize ushr 24) and 0xFF).toByte()
+            out.write(hdrScratch, 0, 4)
+            out.write(cBuf, 0, compSize)
         }
     }
 
-    private fun decodeLz4RawBlock(src: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(minOf(src.size * 2, 8 * 1024 * 1024))
-        val ring = ByteArray(10 * 1024 * 1024)
+    private fun decodeLz4RawBlockInto(src: ByteArray, srcLen: Int, initialRing: ByteArray): Pair<ByteArray, Int> {
+        val maxLimit = 10 * 1024 * 1024
+        var ring = initialRing
         var outLen = 0
         var i = 0
-        while (i < src.size) {
+        while (i < srcLen) {
             val token = src[i++].toInt() and 0xFF
             var litLen = token ushr 4
             if (litLen == 15) {
-                while (i < src.size) {
+                while (i < srcLen) {
                     val add = src[i++].toInt() and 0xFF
                     litLen += add
                     if (add != 255) break
                 }
             }
-            if (i + litLen > src.size || outLen + litLen > ring.size) {
+            if (i + litLen > srcLen || outLen + litLen > maxLimit) {
                 throw IOException("Corrupt LZ4 block literal bounds.")
+            }
+            if (outLen + litLen > ring.size) {
+                ring = ring.copyOf(minOf(maxLimit, maxOf(outLen + litLen, ring.size * 2)))
             }
             System.arraycopy(src, i, ring, outLen, litLen)
             outLen += litLen
             i += litLen
-            if (i >= src.size) break
-            if (i + 2 > src.size) throw IOException("Truncated LZ4 match offset.")
+            if (i >= srcLen) break
+            if (i + 2 > srcLen) throw IOException("Truncated LZ4 match offset.")
             val offset = (src[i].toInt() and 0xFF) or ((src[i + 1].toInt() and 0xFF) shl 8)
             i += 2
             if (offset <= 0 || offset > outLen) throw IOException("Invalid LZ4 match offset $offset at $outLen.")
             var matchLen = (token and 0x0F) + 4
             if ((token and 0x0F) == 15) {
-                while (i < src.size) {
+                while (i < srcLen) {
                     val add = src[i++].toInt() and 0xFF
                     matchLen += add
                     if (add != 255) break
                 }
             }
-            if (outLen + matchLen > ring.size) throw IOException("LZ4 decoded block exceeds 10 MiB limit.")
+            if (outLen + matchLen > maxLimit) throw IOException("LZ4 decoded block exceeds 10 MiB limit.")
+            if (outLen + matchLen > ring.size) {
+                ring = ring.copyOf(minOf(maxLimit, maxOf(outLen + matchLen, ring.size * 2)))
+            }
             var ref = outLen - offset
             repeat(matchLen) {
                 ring[outLen++] = ring[ref++]
             }
         }
-        out.write(ring, 0, outLen)
-        return out.toByteArray()
+        return ring to outLen
     }
 
-    private fun encodeLz4RawBlock(src: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(src.size + src.size / 128 + 16)
-        if (src.isEmpty()) return ByteArray(0)
-        // Simple compliant LZ4 block encoder with 4-byte hash matching (keeps literals fast and valid for all kernels)
-        val table = IntArray(4096) { -1 }
+    private fun encodeLz4RawBlockInto(src: ByteArray, srcLen: Int, dst: ByteArray, table: IntArray): Int {
+        if (srcLen == 0) return 0
+        var outPos = 0
         var anchor = 0
         var i = 0
-        val limit = src.size - 12
+        val limit = srcLen - 12
         while (i < limit) {
             val seq = ((src[i].toInt() and 0xFF) shl 24) or
                 ((src[i + 1].toInt() and 0xFF) shl 16) or
@@ -800,7 +893,7 @@ object CpioRamdiskEngine {
                 src[ref] == src[i] && src[ref + 1] == src[i + 1] && src[ref + 2] == src[i + 2] && src[ref + 3] == src[i + 3]
             ) {
                 var matchLen = 4
-                val maxMatch = src.size - 5 - i
+                val maxMatch = srcLen - 5 - i
                 while (matchLen < maxMatch && src[ref + matchLen] == src[i + matchLen]) {
                     matchLen++
                 }
@@ -808,20 +901,23 @@ object CpioRamdiskEngine {
                 val tokenLit = minOf(15, litLen)
                 val mlCode = matchLen - 4
                 val tokenMatch = minOf(15, mlCode)
-                out.write((tokenLit shl 4) or tokenMatch)
+                dst[outPos++] = ((tokenLit shl 4) or tokenMatch).toByte()
                 if (litLen >= 15) {
                     var rem = litLen - 15
-                    while (rem >= 255) { out.write(255); rem -= 255 }
-                    out.write(rem)
+                    while (rem >= 255) { dst[outPos++] = 255.toByte(); rem -= 255 }
+                    dst[outPos++] = rem.toByte()
                 }
-                if (litLen > 0) out.write(src, anchor, litLen)
+                if (litLen > 0) {
+                    System.arraycopy(src, anchor, dst, outPos, litLen)
+                    outPos += litLen
+                }
                 val off = i - ref
-                out.write(off and 0xFF)
-                out.write((off ushr 8) and 0xFF)
+                dst[outPos++] = (off and 0xFF).toByte()
+                dst[outPos++] = ((off ushr 8) and 0xFF).toByte()
                 if (mlCode >= 15) {
                     var rem = mlCode - 15
-                    while (rem >= 255) { out.write(255); rem -= 255 }
-                    out.write(rem)
+                    while (rem >= 255) { dst[outPos++] = 255.toByte(); rem -= 255 }
+                    dst[outPos++] = rem.toByte()
                 }
                 i += matchLen
                 anchor = i
@@ -829,35 +925,53 @@ object CpioRamdiskEngine {
                 i++
             }
         }
-        val tailLen = src.size - anchor
+        val tailLen = srcLen - anchor
         val tokenLit = minOf(15, tailLen)
-        out.write(tokenLit shl 4)
+        dst[outPos++] = (tokenLit shl 4).toByte()
         if (tailLen >= 15) {
             var rem = tailLen - 15
-            while (rem >= 255) { out.write(255); rem -= 255 }
-            out.write(rem)
+            while (rem >= 255) { dst[outPos++] = 255.toByte(); rem -= 255 }
+            dst[outPos++] = rem.toByte()
         }
-        if (tailLen > 0) out.write(src, anchor, tailLen)
-        return out.toByteArray()
+        if (tailLen > 0) {
+            System.arraycopy(src, anchor, dst, outPos, tailLen)
+            outPos += tailLen
+        }
+        return outPos
     }
 
-    private fun parseHexField(hdr: ByteArray, offset: Int): Long =
-        hdr.copyOfRange(offset, offset + 8).toString(Charsets.US_ASCII).toLongOrNull(16) ?: -1L
+    private fun parseHexField(hdr: ByteArray, offset: Int): Long {
+        var acc = 0L
+        var any = false
+        for (i in offset until offset + 8) {
+            val c = hdr[i].toInt() and 0xFF
+            val d = when (c) {
+                in '0'.code..'9'.code -> c - '0'.code
+                in 'a'.code..'f'.code -> c - 'a'.code + 10
+                in 'A'.code..'F'.code -> c - 'A'.code + 10
+                else -> return if (any) acc else -1L
+            }
+            acc = (acc shl 4) or d.toLong()
+            any = true
+        }
+        return if (any) acc else -1L
+    }
 
     private fun pad4(v: Int): Int = (v + 3) and 3.inv()
     private fun pad4(v: Long): Long = (v + 3L) and 3L.inv()
 
-    private fun readExactOrEof(s: InputStream, buf: ByteArray): Int {
+    private fun readExactOrEof(s: InputStream, buf: ByteArray, targetLen: Int = buf.size): Int {
         var pos = 0
-        while (pos < buf.size) {
-            val n = s.read(buf, pos, buf.size - pos)
+        while (pos < targetLen) {
+            val n = s.read(buf, pos, targetLen - pos)
             if (n <= 0) break
             pos += n
         }
         return pos
     }
 
-    private fun readExact(s: InputStream, buf: ByteArray): Boolean = readExactOrEof(s, buf) == buf.size
+    private fun readExact(s: InputStream, buf: ByteArray, targetLen: Int = buf.size): Boolean =
+        readExactOrEof(s, buf, targetLen) == targetLen
 
     private fun skipExact(s: InputStream, bytes: Long) {
         var rem = bytes

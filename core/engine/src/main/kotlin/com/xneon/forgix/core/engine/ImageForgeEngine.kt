@@ -129,10 +129,14 @@ object ImageForgeEngine {
 
         val expectedTotal = blockSize * totalBlocks
         val digest = MessageDigest.getInstance("SHA-256")
-        val out = DigestOutputStream(BufferedOutputStream(output, 64 * 1024), digest)
+        val out = BufferedOutputStream(output, 128 * 1024)
         val chunkHdr = ByteArray(CHUNK_HEADER_SIZE)
-        val buf = ByteArray(64 * 1024)
+        val buf = ByteArray(128 * 1024)
         val zeroBuf = ByteArray(64 * 1024)
+        val pat = ByteArray(4)
+        val fillBuf = ByteArray(64 * 1024)
+        var lastPat0 = 0.toByte(); var lastPat1 = 0.toByte(); var lastPat2 = 0.toByte(); var lastPat3 = 0.toByte()
+        var hasFillCached = false
         var written = 0L
         var blocksDone = 0L
         var lastReported = 0L
@@ -161,6 +165,7 @@ object ImageForgeEngine {
                         val n = bis.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
                         if (n <= 0) throw IOException("Unexpected EOF inside RAW chunk #$i.")
                         out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
                         rem -= n
                         written += n
                         if (written - lastReported >= 512 * 1024L) {
@@ -171,15 +176,30 @@ object ImageForgeEngine {
                 }
                 SparseChunkType.FILL -> {
                     if (dataBytes != 4L) throw IOException("FILL chunk #$i expected 4-byte pattern, got $dataBytes.")
-                    val pat = ByteArray(4)
                     if (!readFullyExact(bis, pat)) throw IOException("Unexpected EOF in FILL chunk #$i.")
-                    val fillBuf = ByteArray(minOf(outBytes, 64 * 1024L).toInt())
-                    for (idx in fillBuf.indices) fillBuf[idx] = pat[idx and 3]
+                    val fillChunkLen = minOf(outBytes, fillBuf.size.toLong()).toInt()
+                    if (!hasFillCached || pat[0] != lastPat0 || pat[1] != lastPat1 || pat[2] != lastPat2 || pat[3] != lastPat3) {
+                        var idx = 0
+                        while (idx + 3 < fillBuf.size) {
+                            fillBuf[idx] = pat[0]
+                            fillBuf[idx + 1] = pat[1]
+                            fillBuf[idx + 2] = pat[2]
+                            fillBuf[idx + 3] = pat[3]
+                            idx += 4
+                        }
+                        while (idx < fillBuf.size) {
+                            fillBuf[idx] = pat[idx and 3]
+                            idx++
+                        }
+                        lastPat0 = pat[0]; lastPat1 = pat[1]; lastPat2 = pat[2]; lastPat3 = pat[3]
+                        hasFillCached = true
+                    }
                     var rem = outBytes
                     while (rem > 0L) {
                         currentCoroutineContext().ensureActive()
-                        val n = minOf(rem, fillBuf.size.toLong()).toInt()
+                        val n = minOf(rem, fillChunkLen.toLong()).toInt()
                         out.write(fillBuf, 0, n)
+                        digest.update(fillBuf, 0, n)
                         rem -= n
                         written += n
                         if (written - lastReported >= 512 * 1024L) {
@@ -195,6 +215,7 @@ object ImageForgeEngine {
                         currentCoroutineContext().ensureActive()
                         val n = minOf(rem, zeroBuf.size.toLong()).toInt()
                         out.write(zeroBuf, 0, n)
+                        digest.update(zeroBuf, 0, n)
                         rem -= n
                         written += n
                         if (written - lastReported >= 512 * 1024L) {
@@ -214,7 +235,7 @@ object ImageForgeEngine {
         }
         out.flush()
         onProgress(written, expectedTotal)
-        val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        val sha = ByteReader.toHexLower(digest.digest())
         val warnings = if (written != expectedTotal) listOf("Output size ($written) differs from header size ($expectedTotal).") else emptyList()
         return SparseConversionResult("Sparse → Raw", written, blocksDone, totalChunks, sha, warnings)
     }
@@ -243,27 +264,31 @@ object ImageForgeEngine {
 
             var pendingType: SparseChunkType? = null
             var pendingBlocks = 0L
-            var pendingFill = ByteArray(4)
-            var pendingRawRun = mutableListOf<ByteArray>()
+            val pendingFill = ByteArray(4)
+            val candidateFill = ByteArray(4)
+            val chunkHdrScratch = ByteArray(CHUNK_HEADER_SIZE)
+            // Single reusable contiguous RAW staging buffer (256 KiB -> max 4 MiB) eliminates per-block copyOf() GC churn
+            var rawRunBuf = ByteArray(maxOf(blockSize, 256 * 1024))
+            var rawRunLen = 0
 
             fun flushPending(out: OutputStream) {
                 val type = pendingType ?: return
                 if (pendingBlocks <= 0L) return
                 when (type) {
                     SparseChunkType.DONT_CARE -> {
-                        writeChunkHeader(out, type.code, pendingBlocks.toInt(), CHUNK_HEADER_SIZE)
+                        writeChunkHeader(out, chunkHdrScratch, type.code, pendingBlocks.toInt(), CHUNK_HEADER_SIZE)
                         chunksCount++
                     }
                     SparseChunkType.FILL -> {
-                        writeChunkHeader(out, type.code, pendingBlocks.toInt(), CHUNK_HEADER_SIZE + 4)
+                        writeChunkHeader(out, chunkHdrScratch, type.code, pendingBlocks.toInt(), CHUNK_HEADER_SIZE + 4)
                         out.write(pendingFill)
                         chunksCount++
                     }
                     SparseChunkType.RAW -> {
-                        val payloadBytes = pendingBlocks * blockSize
-                        writeChunkHeader(out, type.code, pendingBlocks.toInt(), (CHUNK_HEADER_SIZE + payloadBytes).toInt())
-                        for (b in pendingRawRun) out.write(b)
-                        pendingRawRun.clear()
+                        val payloadBytes = rawRunLen
+                        writeChunkHeader(out, chunkHdrScratch, type.code, pendingBlocks.toInt(), CHUNK_HEADER_SIZE + payloadBytes)
+                        out.write(rawRunBuf, 0, payloadBytes)
+                        rawRunLen = 0
                         chunksCount++
                     }
                     else -> Unit
@@ -272,30 +297,30 @@ object ImageForgeEngine {
                 pendingBlocks = 0L
             }
 
-            rawFile.inputStream().buffered(64 * 1024).use { input ->
-                bodyTemp.outputStream().buffered(64 * 1024).use { tempOut ->
+            rawFile.inputStream().buffered(128 * 1024).use { input ->
+                bodyTemp.outputStream().buffered(128 * 1024).use { tempOut ->
                     for (blk in 0 until totalBlocks) {
                         currentCoroutineContext().ensureActive()
-                        java.util.Arrays.fill(blockBuf, 0.toByte())
                         var pos = 0
                         while (pos < blockSize) {
                             val n = input.read(blockBuf, pos, blockSize - pos)
                             if (n <= 0) break
                             pos += n
                         }
+                        if (pos < blockSize) {
+                            java.util.Arrays.fill(blockBuf, pos, blockSize, 0.toByte())
+                        }
                         bytesRead += pos
 
-                        val isAllZero = blockBuf.all { it == 0.toByte() }
-                        val fillPat = if (!isAllZero) detectUniform4BytePattern(blockBuf) else null
-                        val blkType = when {
-                            isAllZero -> SparseChunkType.DONT_CARE
-                            fillPat != null -> SparseChunkType.FILL
-                            else -> SparseChunkType.RAW
-                        }
+                        val blkType = classifyBlock(blockBuf, blockSize, candidateFill)
 
                         val canCoalesce = when {
                             pendingType != blkType -> false
-                            blkType == SparseChunkType.FILL -> pendingFill.contentEquals(fillPat!!)
+                            blkType == SparseChunkType.FILL ->
+                                pendingFill[0] == candidateFill[0] &&
+                                    pendingFill[1] == candidateFill[1] &&
+                                    pendingFill[2] == candidateFill[2] &&
+                                    pendingFill[3] == candidateFill[3]
                             blkType == SparseChunkType.RAW -> (pendingBlocks + 1L) * blockSize <= 4L * 1024L * 1024L
                             else -> true
                         }
@@ -304,11 +329,24 @@ object ImageForgeEngine {
                         pendingType = blkType
                         pendingBlocks++
                         when (blkType) {
-                            SparseChunkType.FILL -> System.arraycopy(fillPat!!, 0, pendingFill, 0, 4)
-                            SparseChunkType.RAW -> pendingRawRun += blockBuf.copyOf()
+                            SparseChunkType.FILL -> {
+                                pendingFill[0] = candidateFill[0]
+                                pendingFill[1] = candidateFill[1]
+                                pendingFill[2] = candidateFill[2]
+                                pendingFill[3] = candidateFill[3]
+                            }
+                            SparseChunkType.RAW -> {
+                                val needed = rawRunLen + blockSize
+                                if (needed > rawRunBuf.size) {
+                                    val newCap = minOf(4 * 1024 * 1024, maxOf(needed, rawRunBuf.size * 2))
+                                    rawRunBuf = rawRunBuf.copyOf(newCap)
+                                }
+                                System.arraycopy(blockBuf, 0, rawRunBuf, rawRunLen, blockSize)
+                                rawRunLen = needed
+                            }
                             else -> Unit
                         }
-                        if (blk % 128L == 0L) onProgress(bytesRead, rawLen)
+                        if (blk and 127L == 0L) onProgress(bytesRead, rawLen)
                     }
                     flushPending(tempOut)
                     tempOut.flush()
@@ -316,7 +354,7 @@ object ImageForgeEngine {
             }
 
             val digest = MessageDigest.getInstance("SHA-256")
-            val dos = DigestOutputStream(BufferedOutputStream(output, 64 * 1024), digest)
+            val outBuf = BufferedOutputStream(output, 128 * 1024)
             val header = ByteBuffer.allocate(FILE_HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN).apply {
                 putInt(SPARSE_MAGIC.toInt())
                 putShort(1) // major
@@ -328,21 +366,23 @@ object ImageForgeEngine {
                 putInt(chunksCount.toInt())
                 putInt(0)
             }.array()
-            dos.write(header)
+            outBuf.write(header)
+            digest.update(header)
             var outBytes = header.size.toLong()
-            bodyTemp.inputStream().buffered(64 * 1024).use { bodyIn ->
-                val copyBuf = ByteArray(64 * 1024)
+            bodyTemp.inputStream().buffered(128 * 1024).use { bodyIn ->
+                val copyBuf = ByteArray(128 * 1024)
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val n = bodyIn.read(copyBuf)
                     if (n <= 0) break
-                    dos.write(copyBuf, 0, n)
+                    outBuf.write(copyBuf, 0, n)
+                    digest.update(copyBuf, 0, n)
                     outBytes += n
                 }
             }
-            dos.flush()
+            outBuf.flush()
             onProgress(rawLen, rawLen)
-            val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+            val sha = ByteReader.toHexLower(digest.digest())
             val warnings = if (rawLen % blockSize != 0L) {
                 listOf("Raw input length was not a multiple of $blockSize bytes; final block was zero-padded.")
             } else emptyList()
@@ -352,24 +392,43 @@ object ImageForgeEngine {
         }
     }
 
-    private fun writeChunkHeader(out: OutputStream, type: Int, chunkBlocks: Int, totalBytes: Int) {
-        val bb = ByteBuffer.allocate(CHUNK_HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN).apply {
-            putShort(type.toShort())
-            putShort(0)
-            putInt(chunkBlocks)
-            putInt(totalBytes)
-        }
-        out.write(bb.array())
+    private fun writeChunkHeader(out: OutputStream, scratch: ByteArray, type: Int, chunkBlocks: Int, totalBytes: Int) {
+        scratch[0] = (type and 0xFF).toByte()
+        scratch[1] = ((type ushr 8) and 0xFF).toByte()
+        scratch[2] = 0
+        scratch[3] = 0
+        scratch[4] = (chunkBlocks and 0xFF).toByte()
+        scratch[5] = ((chunkBlocks ushr 8) and 0xFF).toByte()
+        scratch[6] = ((chunkBlocks ushr 16) and 0xFF).toByte()
+        scratch[7] = ((chunkBlocks ushr 24) and 0xFF).toByte()
+        scratch[8] = (totalBytes and 0xFF).toByte()
+        scratch[9] = ((totalBytes ushr 8) and 0xFF).toByte()
+        scratch[10] = ((totalBytes ushr 16) and 0xFF).toByte()
+        scratch[11] = ((totalBytes ushr 24) and 0xFF).toByte()
+        out.write(scratch)
     }
 
-    private fun detectUniform4BytePattern(block: ByteArray): ByteArray? {
-        val b0 = block[0]; val b1 = block[1]; val b2 = block[2]; val b3 = block[3]
+    /**
+     * Single-pass unboxed classifier returning DONT_CARE (all zero), FILL (uniform 4-byte pattern), or RAW.
+     */
+    private fun classifyBlock(block: ByteArray, blockSize: Int, outFill: ByteArray): SparseChunkType {
+        val b0 = block[0]
+        val b1 = block[1]
+        val b2 = block[2]
+        val b3 = block[3]
         var i = 4
-        while (i + 3 < block.size) {
-            if (block[i] != b0 || block[i + 1] != b1 || block[i + 2] != b2 || block[i + 3] != b3) return null
+        while (i + 3 < blockSize) {
+            if (block[i] != b0 || block[i + 1] != b1 || block[i + 2] != b2 || block[i + 3] != b3) {
+                return SparseChunkType.RAW
+            }
             i += 4
         }
-        return byteArrayOf(b0, b1, b2, b3)
+        return if (b0 == 0.toByte() && b1 == 0.toByte() && b2 == 0.toByte() && b3 == 0.toByte()) {
+            SparseChunkType.DONT_CARE
+        } else {
+            outFill[0] = b0; outFill[1] = b1; outFill[2] = b2; outFill[3] = b3
+            SparseChunkType.FILL
+        }
     }
 
     private fun invalidSparse(msg: String) = SparseImageReport(

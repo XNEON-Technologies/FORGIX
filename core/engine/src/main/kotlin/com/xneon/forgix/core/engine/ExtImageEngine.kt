@@ -1139,12 +1139,14 @@ object ExtImageEngine {
         }
         private val ptrsPerBlock = sb.blockSize / 4
         private val blockCache = ByteArray(sb.blockSize)
+        private val oneByte = ByteArray(1)
+        private var ptrTableCacheBlock = -1L
+        private var ptrTableCache: ByteArray? = null
         private var cachedLogicalBlock = -1L
         private var cursor = 0L
 
         override fun read(): Int {
-            val one = ByteArray(1)
-            return if (read(one, 0, 1) == 1) (one[0].toInt() and 0xFF) else -1
+            return if (read(oneByte, 0, 1) == 1) (oneByte[0].toInt() and 0xFF) else -1
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
@@ -1233,12 +1235,17 @@ object ExtImageEngine {
 
         private fun readPtrAt(tableBlock: Long, index: Int): Long {
             if (tableBlock <= 0L || index !in 0 until ptrsPerBlock) return 0L
-            val off = tableBlock * sb.blockSize.toLong() + index * 4L
-            if (off + 4L > fileLen) return 0L
-            val tmp = ByteArray(4)
-            raf.seek(off)
-            raf.readFully(tmp)
-            return ByteReader.u32Le(tmp, 0)
+            val blockStartOff = tableBlock * sb.blockSize.toLong()
+            if (blockStartOff + index * 4L + 4L > fileLen) return 0L
+            if (ptrTableCacheBlock != tableBlock || ptrTableCache == null) {
+                val tbl = ptrTableCache ?: ByteArray(sb.blockSize).also { ptrTableCache = it }
+                val avail = minOf(sb.blockSize.toLong(), fileLen - blockStartOff).toInt()
+                raf.seek(blockStartOff)
+                raf.readFully(tbl, 0, avail)
+                if (avail < tbl.size) java.util.Arrays.fill(tbl, avail, tbl.size, 0.toByte())
+                ptrTableCacheBlock = tableBlock
+            }
+            return ByteReader.u32Le(ptrTableCache!!, index * 4)
         }
 
         private fun collectExtents(nodeBuf: ByteArray, depthGuard: Int): List<ExtentRun> {

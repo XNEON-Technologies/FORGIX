@@ -5,7 +5,7 @@
 XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack Compose, and Material 3 by **XNEON Technologies** (**Developed By Shivansh Ranjan Tripathi**).
 
 - **Application ID**: `com.xneon.forgix`
-- **Version**: `1.1.0` (Single Unified APK)
+- **Version**: `1.2.0` (Single Unified APK)
 - **Minimum Android**: Android 10 (API 29)
 - **Target Architecture**: ARM64 (`arm64-v8a`)
 - **License**: [GNU General Public License v3.0](LICENSE)
@@ -15,7 +15,7 @@ XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack 
 
 ---
 
-## Complete Feature Matrix (v1.1.0)
+## Complete Feature Matrix (v1.2.0)
 
 All 9 core modules live inside one unified APK (`com.xneon.forgix`) with operation-level honest states (`AVAILABLE`, `INSPECT_ONLY`, `PARTIAL`, `PLANNED`) in [ModuleRegistry.kt](core/engine/src/main/kotlin/com/xneon/forgix/core/engine/ModuleRegistry.kt), alongside the integrated **General Image Unpacker & Repacker** and **ROM Modifier & Porting Studio**:
 

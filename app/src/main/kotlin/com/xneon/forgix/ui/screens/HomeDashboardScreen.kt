@@ -171,7 +171,7 @@ fun HomeDashboardScreen(
         }
 
         // B. Welcome Section
-        item {
+        item(key = "home_welcome", contentType = "welcome") {
             ForgixCard(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
@@ -309,7 +309,7 @@ fun HomeDashboardScreen(
         }
 
         // D. Engineering Modules
-        item {
+        item(key = "home_modules_header", contentType = "section_header") {
             ForgixSectionHeader(
                 title = "Engineering Modules (${ModuleRegistry.modules.size})",
                 actionLabel = "View All",
@@ -335,7 +335,7 @@ fun HomeDashboardScreen(
         }
 
         // E. Recent Activity
-        item {
+        item(key = "home_recent_header", contentType = "section_header") {
             ForgixSectionHeader(
                 title = "Recent Activity",
                 actionLabel = if (tasks.isNotEmpty() || recentFiles.isNotEmpty()) "Activity Log" else null,
@@ -343,7 +343,7 @@ fun HomeDashboardScreen(
             )
         }
         if (recentFiles.isEmpty() && tasks.isEmpty()) {
-            item {
+            item(key = "home_recent_empty", contentType = "empty") {
                 ForgixEmptyState(
                     icon = Icons.Outlined.History,
                     title = "No recent activity yet",

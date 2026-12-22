@@ -262,7 +262,7 @@ class SafFileRepository(private val context: Context) {
         try {
             resolver.openInputStream(sourceUri)?.use { input ->
                 resolver.openOutputStream(targetUri)?.use { output ->
-                    val buffer = ByteArray(64 * 1024)
+                    val buffer = ByteArray(128 * 1024)
                     var lastReport = 0L
                     while (true) {
                         currentCoroutineContext().ensureActive()
@@ -270,7 +270,7 @@ class SafFileRepository(private val context: Context) {
                         if (read <= 0) break
                         output.write(buffer, 0, read)
                         copied += read
-                        if (copied - lastReport >= 256 * 1024L) {
+                        if (copied - lastReport >= 512 * 1024L) {
                             onProgress(copied, sourceSize)
                             lastReport = copied
                         }
@@ -309,8 +309,8 @@ class SafFileRepository(private val context: Context) {
             val tempFile = java.io.File.createTempFile(prefix, ".$ext", tempDir)
             try {
                 openInputStream(uri).use { input ->
-                    tempFile.outputStream().use { output ->
-                        val buf = ByteArray(64 * 1024)
+                    tempFile.outputStream().buffered(128 * 1024).use { output ->
+                        val buf = ByteArray(128 * 1024)
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val n = input.read(buf)

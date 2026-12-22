@@ -2,6 +2,25 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.2.0] — Complete Performance, Memory & Architecture Optimization
+
+### Performance & Memory
+- **ImageForge Raw ↔ Sparse (`ImageForgeEngine`)**: Eliminated per-block `ByteArray.copyOf()` and boxed `.all { it == 0 }` allocations in `rawToSparse` using an unboxed 4-byte pattern classifier, single reusable contiguous raw staging buffer (up to 4 MiB), reused 12-byte chunk header buffer, and 128 KiB buffered streaming. Added cached FILL buffer and `ByteReader.toHexLower` lookup formatting in `sparseToRaw`.
+- **CPIO & LZ4 Legacy (`CpioRamdiskEngine`)**: Replaced the per-block 10 MiB `ByteArray` ring allocation in `decodeLz4RawBlock` with an adaptive reusable ring buffer inside `Lz4LegacyInputStream`, eliminated per-block `ByteArrayOutputStream` resizing in `Lz4LegacyOutputStream`, replaced per-entry temporary file creation in `070702` CRC packing with a single reusable 512 KiB in-memory scratch buffer (with single overflow temp file for larger files), and replaced `String.format` 14-arg CPIO header formatting with a direct nibble writer.
+- **PayloadForge, PartitionForge, BootForge, EXT & Hashing**:
+  - Buffered `PayloadForgeEngine` compressed streams (`BufferedInputStream`), hoisted I/O buffers outside the op loop, and added multi-block `SOURCE_COPY` batching.
+  - Fixed a potential large tail zero-pad heap allocation (`ByteArray(pad.toInt())`) in `PartitionForgeEngine.repackSuper` by streaming zeroes in 64 KiB chunks and hoisting `LP_TARGET_TYPE_ZERO` buffers.
+  - Cached indirect block pointer tables in `ExtImageEngine` (`ExtInodeInputStream`) and increased `Sha256Hasher` / `BootForgeEngine` / `DatBrEngine` / `SafFileRepository` buffers to 128 KiB with lock-free lookup hex encoding.
+
+### UI, Startup & Threading
+- Removed synchronous `runBlocking` preference reads from `MainActivity.onCreate()` in favor of async IO loading gated cleanly by Android `SplashScreen`.
+- Moved `Window.OnFrameMetricsAvailableListener` callbacks off `Looper.getMainLooper()` onto a dedicated background `HandlerThread` cleaned up in `onDestroy()`.
+- Deferred `TempCleanupWorker` WorkManager initialization off `Application.onCreate()` main thread using `ExistingWorkPolicy.KEEP`.
+- Moved initial `collectStorageSnapshot()` directory scans onto `Dispatchers.IO`, scoped `tasks`/`recentFiles`/`workspaces` Flow collection out of `ForgixAppRoot` into individual destination screens (eliminating root `NavHost` recomposition storms during active background jobs), and added explicit `key` + `contentType` slots on `HomeDashboardScreen`.
+
+### Verified
+- Added `OptimizationBenchmarkTest` and `OptimizationStressAndStabilityTest` verifying before/after CI throughput, heap deltas, multi-block >4 MiB LZ4 round-trips, chunked `super.img` tail zero-padding, malformed input guards, and cooperative cancellation.
+
 ## [1.1.0] — Strict Complete Engineering Expansion
 
 ### Added

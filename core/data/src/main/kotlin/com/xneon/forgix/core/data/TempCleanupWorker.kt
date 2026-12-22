@@ -27,9 +27,15 @@ class TempCleanupWorker(
     }
 
     companion object {
+        private const val CLEANUP_WORK_NAME = "forgix_temp_cleanup"
+
         fun enqueueIfEnabled(context: Context) {
             val request = OneTimeWorkRequestBuilder<TempCleanupWorker>().build()
-            WorkManager.getInstance(context).enqueue(request)
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                CLEANUP_WORK_NAME,
+                androidx.work.ExistingWorkPolicy.KEEP,
+                request
+            )
         }
     }
 }

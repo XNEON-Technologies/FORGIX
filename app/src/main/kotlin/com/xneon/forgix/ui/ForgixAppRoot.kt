@@ -52,6 +52,7 @@ import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.model.ForgixSettings
 import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.SettingsSection
+import com.xneon.forgix.core.model.StorageSnapshot
 import com.xneon.forgix.core.model.TaskStatus
 import com.xneon.forgix.ui.screens.AboutScreen
 import com.xneon.forgix.ui.screens.ActivityScreen
@@ -79,6 +80,8 @@ import com.xneon.forgix.ui.screens.SettingsScreen
 import com.xneon.forgix.ui.screens.ToolsScreen
 import com.xneon.forgix.ui.screens.WorkspaceScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -110,24 +113,32 @@ fun ForgixAppRoot(
     val motionEnabled = ForgixThemeTokens.motionEnabled
 
     val settings by container.preferences.settingsFlow.collectAsStateWithLifecycle(initialValue = initialSettings)
-    val recentFiles by container.database.recentFileDao().observeAll()
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    val tasks by container.taskManager.tasksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val workspaces by container.database.workspaceDao().observeAll()
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-
-    val recentDomain = remember(recentFiles) { recentFiles.map { it.toDomain() } }
-    val workspaceDomain = remember(workspaces) { workspaces.map { it.toDomain() } }
+    val recentDomainFlow = remember(container) {
+        container.database.recentFileDao().observeAll().map { list -> list.map { it.toDomain() } }
+    }
+    val workspaceDomainFlow = remember(container) {
+        container.database.workspaceDao().observeAll().map { list -> list.map { it.toDomain() } }
+    }
+    val activeTaskCountFlow = remember(container) {
+        container.taskManager.tasksFlow
+            .map { list -> list.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED } }
+            .distinctUntilChanged()
+    }
+    val activeTaskCount by activeTaskCountFlow.collectAsStateWithLifecycle(initialValue = 0)
     val systemSnapshot = remember { container.systemInfo.collectSystemSnapshot() }
     var storageSnapshot by remember {
-        mutableStateOf(
-            container.systemInfo.collectStorageSnapshot(container.fileRepository.persistedTreeUris().size)
-        )
+        mutableStateOf(StorageSnapshot(0L, 0L, 0L, 0L, 0L, 0))
     }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in bottomNavRouteSet
+
+    LaunchedEffect(Unit) {
+        storageSnapshot = withContext(Dispatchers.IO) {
+            container.systemInfo.collectStorageSnapshot(container.fileRepository.persistedTreeUris().size)
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         if (currentRoute == ForgixRoutes.WORKSPACE) {
@@ -180,10 +191,6 @@ fun ForgixAppRoot(
     val startDestination = remember {
         if (!initialSettings.onboardingCompleted) ForgixRoutes.ONBOARDING
         else initialSettings.startupScreen.route
-    }
-
-    val activeTaskCount = remember(tasks) {
-        tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
     }
 
     Scaffold(
@@ -279,11 +286,14 @@ fun ForgixAppRoot(
             }
 
             composable(ForgixRoutes.HOME) {
+                val recentDomain by recentDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                val tasks by container.taskManager.tasksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                val workspaces by workspaceDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 HomeDashboardScreen(
                     systemSnapshot = systemSnapshot,
                     recentFiles = recentDomain,
                     tasks = tasks,
-                    workspaceCount = workspaceDomain.size,
+                    workspaceCount = workspaces.size,
                     onOpenFilePicker = {
                         nextPickerTab = "overview"
                         globalFilePicker.launch(arrayOf("*/*"))
@@ -334,6 +344,7 @@ fun ForgixAppRoot(
             }
 
             composable(ForgixRoutes.WORKSPACE) {
+                val workspaceDomain by workspaceDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 WorkspaceScreen(
                     container = container,
                     workspaces = workspaceDomain,
@@ -352,6 +363,7 @@ fun ForgixAppRoot(
             }
 
             composable(ForgixRoutes.ACTIVITY) {
+                val tasks by container.taskManager.tasksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 ActivityScreen(
                     container = container,
                     tasks = tasks,
@@ -384,6 +396,8 @@ fun ForgixAppRoot(
             }
 
             composable(ForgixRoutes.SEARCH) {
+                val recentDomain by recentDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                val workspaceDomain by workspaceDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 GlobalSearchScreen(
                     recentFiles = recentDomain,
                     workspaces = workspaceDomain,
@@ -432,6 +446,7 @@ fun ForgixAppRoot(
                 route = ForgixRoutes.MODULE_DETAIL,
                 arguments = listOf(navArgument("moduleId") { type = NavType.StringType })
             ) { entry ->
+                val recentDomain by recentDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 val moduleId = ModuleId.fromRouteKey(entry.arguments?.getString("moduleId")) ?: ModuleId.BOOTFORGE
                 ModuleDetailScreen(
                     moduleId = moduleId,
@@ -486,6 +501,7 @@ fun ForgixAppRoot(
                     }
                 )
             ) { entry ->
+                val recentDomain by recentDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 val uri = entry.arguments?.getString("uri").orEmpty()
                 val tab = entry.arguments?.getString("tab") ?: "overview"
                 FileInspectorScreen(
@@ -631,6 +647,7 @@ fun ForgixAppRoot(
             }
 
             composable(ForgixRoutes.DROID_TERMINAL) {
+                val workspaceDomain by workspaceDomainFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 DroidTerminalScreen(
                     container = container,
                     workspaces = workspaceDomain,
