@@ -38,8 +38,20 @@ class OptimizationStressAndStabilityTest {
         val p1 = ByteArray(2_650_000) { i -> ((i * 29 + 3) and 0xFF).toByte() }
         val p2 = ByteArray(2_650_000) { i -> ((i * 53 + 11) and 0xFF).toByte() }
         val sources = listOf(
-            CpioRamdiskEngine.CpioPackSource("big_a.bin", false, "0644", sizeBytes = p1.size.toLong(), openInput = { ByteArrayInputStream(p1) }),
-            CpioRamdiskEngine.CpioPackSource("big_b.bin", false, "0644", sizeBytes = p2.size.toLong(), openInput = { ByteArrayInputStream(p2) })
+            CpioRamdiskEngine.CpioPackSource(
+                relativePath = "big_a.bin",
+                isDirectory = false,
+                modeOctal = "0644",
+                sizeBytes = p1.size.toLong(),
+                openInput = { ByteArrayInputStream(p1) }
+            ),
+            CpioRamdiskEngine.CpioPackSource(
+                relativePath = "big_b.bin",
+                isDirectory = false,
+                modeOctal = "0644",
+                sizeBytes = p2.size.toLong(),
+                openInput = { ByteArrayInputStream(p2) }
+            )
         )
 
         val pack = CpioRamdiskEngine.repackFromSources(
