@@ -319,7 +319,7 @@ class GeneralImageAndExtTest {
         png.writeBytes(pngBuf.array())
         val pngInsp = GeneralImageEngine.inspectFile(png, "bootlogo.png")
         assertEquals(GeneralImageKind.PICTURE_MEDIA, pngInsp.kind)
-        assertTrue(pngInsp.readOnlyFsDetails.any { it.key == "Dimensions" && it.value == "1080 x 2400 px" })
+        assertTrue(pngInsp.readOnlyFsDetails.any { it.key == "Resolution" && it.value == "1080 × 2400 px" })
 
         // EROFS read-only filesystem
         val erofs = File(dir, "product_erofs.img")
@@ -351,7 +351,7 @@ class GeneralImageAndExtTest {
         // Crafted PartitionForge LP metadata claiming 512 MiB tablesSize -> must reject without OOM
         val bigLp = ByteArray(16384)
         val b2 = ByteBuffer.wrap(bigLp).order(ByteOrder.LITTLE_ENDIAN)
-        b2.putInt(4096, 0x67446C61) // geom magic at offset 4096
+        b2.putInt(4096, 0x616C4467) // LP_METADATA_GEOMETRY_MAGIC at offset 4096
         b2.putInt(4096 + 4, 128)    // geom struct_size
         b2.putInt(4096 + 40, 4096)  // metadata_max_size
         b2.putInt(4096 + 44, 1)     // slot count
@@ -363,7 +363,7 @@ class GeneralImageAndExtTest {
         val craftedFile = File(dir, "super_crafted.img").apply { writeBytes(bigLp) }
         val partRep = PartitionForgeEngine.inspectSuper(craftedFile)
         assertFalse(partRep.valid)
-        assertTrue(partRep.warnings.any { it.contains("exceeds safety cap") })
+        assertTrue(partRep.warnings.any { it.contains("16 MiB safety limit") })
     }
 
     @Test
