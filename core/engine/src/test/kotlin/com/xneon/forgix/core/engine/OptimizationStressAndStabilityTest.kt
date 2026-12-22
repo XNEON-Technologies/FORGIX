@@ -148,7 +148,9 @@ class OptimizationStressAndStabilityTest {
     @Test
     fun sha256HasherCancelsCooperativelyMidStream() = runTest {
         var cancelled = false
-        val job: Job = launch {
+        var bytesSeen = 0L
+        lateinit var job: Job
+        job = launch {
             val endless = object : InputStream() {
                 override fun read(): Int = 0x5A
                 override fun read(b: ByteArray, off: Int, len: Int): Int {
@@ -157,14 +159,19 @@ class OptimizationStressAndStabilityTest {
                 }
             }
             try {
-                Sha256Hasher.compute(endless)
+                Sha256Hasher.compute(endless) { progressBytes ->
+                    bytesSeen = progressBytes
+                    if (progressBytes >= 512 * 1024L) {
+                        job.cancel()
+                    }
+                }
             } catch (_: CancellationException) {
                 cancelled = true
             }
         }
-        job.cancel()
         job.join()
-        assertTrue(cancelled)
+        assertTrue("Expected at least 512 KiB hashed before cancel, got $bytesSeen", bytesSeen >= 512 * 1024L)
+        assertTrue("Expected CancellationException inside Sha256Hasher", cancelled)
     }
 
     private fun writeValidSuper(outFile: File, maxGroupBytes: Long, systemBytes: ByteArray, vendorBytes: ByteArray) {

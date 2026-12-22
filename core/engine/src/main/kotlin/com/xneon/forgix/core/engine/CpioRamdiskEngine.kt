@@ -424,7 +424,9 @@ object CpioRamdiskEngine {
         try {
             outputFile.outputStream().buffered(128 * 1024).use { rawOut ->
                 val dos = DigestOutputStream(rawOut, digest)
-                java.io.BufferedOutputStream(wrapCompressedOutput(dos, compression), 128 * 1024).use { out ->
+                val compOut = wrapCompressedOutput(dos, compression)
+                val outStream = if (compression == RamdiskCompression.LZ4_LEGACY) compOut else java.io.BufferedOutputStream(compOut, 64 * 1024)
+                outStream.use { out ->
                     var ino = 300_000L
                     val buf = ByteArray(64 * 1024)
                     for (src in sorted) {
