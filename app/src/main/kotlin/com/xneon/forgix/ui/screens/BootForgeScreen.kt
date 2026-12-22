@@ -592,7 +592,7 @@ fun BootForgeScreen(
             totalBytes = null
         ) { ctx ->
             val srcRoot = container.fileRepository.treeRootDocumentUri(srcTree)
-            val entries = container.fileRepository.collectTreeEntriesRecursively(srcTree, srcRoot)
+            val (entries, _) = container.fileRepository.collectTreeEntriesRecursively(srcTree, srcRoot)
             val manifestEntry = entries.firstOrNull { it.relativePath == CpioRamdiskEngine.MANIFEST_FILE_NAME && !it.isDirectory }
             val parsedManifest = manifestEntry?.let {
                 val json = container.fileRepository.readFileBytesBounded(it.uri, 8 * 1024 * 1024).toString(Charsets.UTF_8)

@@ -121,7 +121,7 @@ object RomEngineeringEngine {
                         base in configFileNames || base.startsWith("fstab") || base.endsWith(".prop") ||
                             (base.endsWith(".rc") && textFiles.size < 40) ||
                             (base.endsWith(".xml") && "/vintf/" in lower && textFiles.size < 60) -> {
-                            if (entry.size in 1L..512_000L && textFiles.size < 80) {
+                            if ((entry.size < 0L || entry.size in 1L..512_000L) && textFiles.size < 80) {
                                 textFiles[rel] = readBoundedText(zis, 256 * 1024)
                             }
                         }

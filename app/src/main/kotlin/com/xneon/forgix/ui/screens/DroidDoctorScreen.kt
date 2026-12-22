@@ -88,7 +88,7 @@ fun DroidDoctorScreen(
             runCatching {
                 withContext(Dispatchers.IO) {
                     val root = container.fileRepository.treeRootDocumentUri(treeUri)
-                    val entries = container.fileRepository.collectTreeEntriesRecursively(treeUri, root)
+                    val (entries, _) = container.fileRepository.collectTreeEntriesRecursively(treeUri, root)
                     val rels = entries.map { it.relativePath }
                     val bootHdrs = entries.filter { !it.isDirectory && it.relativePath.lowercase().endsWith("boot.img") }
                         .take(3)

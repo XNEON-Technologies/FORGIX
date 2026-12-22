@@ -58,6 +58,7 @@ import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
+import com.xneon.forgix.core.engine.ArchiveEngine
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.engine.RomEngineeringEngine
 import com.xneon.forgix.core.engine.RomPortingEngine
@@ -241,7 +242,7 @@ fun RomEngineeringScreen(
             runCatching {
                 withContext(Dispatchers.IO) {
                     val root = container.fileRepository.treeRootDocumentUri(treeUri)
-                    val tree = container.fileRepository.collectTreeEntriesRecursively(treeUri, root)
+                    val (tree, _) = container.fileRepository.collectTreeEntriesRecursively(treeUri, root)
                     val textMap = linkedMapOf<String, String>()
                     val relPaths = tree.map { it.relativePath }
                     for (e in tree) {
