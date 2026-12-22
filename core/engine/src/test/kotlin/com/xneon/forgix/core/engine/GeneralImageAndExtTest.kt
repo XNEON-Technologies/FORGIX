@@ -210,7 +210,7 @@ class GeneralImageAndExtTest {
         val unsparsedRaw = File(workDir, "verified_raw.img")
         sparseOut.inputStream().use { ins ->
             unsparsedRaw.outputStream().use { outs ->
-                ImageForgeEngine.sparseToRaw(ins, sparseOut.length(), outs)
+                ImageForgeEngine.sparseToRaw(ins, outs)
             }
         }
         val verifyFiles = linkedMapOf<String, ByteArray>()
