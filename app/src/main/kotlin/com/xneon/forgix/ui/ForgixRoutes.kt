@@ -23,6 +23,7 @@ object ForgixRoutes {
     const val FIRMWARE_FORGE = "firmwareforge?uri={uri}"
     const val BOOT_FORGE = "bootforge?uri={uri}"
     const val IMAGE_FORGE = "imageforge?uri={uri}"
+    const val GENERAL_IMAGE = "general_image?uri={uri}"
     const val PAYLOAD_FORGE = "payloadforge?uri={uri}"
     const val PARTITION_FORGE = "partitionforge?uri={uri}"
     const val DROID_DOCTOR = "droiddoctor?uri={uri}"
@@ -53,6 +54,9 @@ object ForgixRoutes {
 
     fun imageForge(uriString: String? = null): String =
         if (uriString.isNullOrBlank()) "imageforge" else "imageforge?uri=${Uri.encode(uriString)}"
+
+    fun generalImage(uriString: String? = null): String =
+        if (uriString.isNullOrBlank()) "general_image" else "general_image?uri=${Uri.encode(uriString)}"
 
     fun payloadForge(uriString: String? = null): String =
         if (uriString.isNullOrBlank()) "payloadforge" else "payloadforge?uri=${Uri.encode(uriString)}"

@@ -102,7 +102,7 @@ fun HomeDashboardScreen(
     val quickActions = remember(workspaceCount, tasks.size) {
         listOf(
             QuickActionItem("Open File", "Inspect any file", Icons.Outlined.Description, onOpenFilePicker),
-            QuickActionItem("Inspect Image", "Boot / sparse / super", Icons.Outlined.Memory, onInspectImagePicker),
+            QuickActionItem("Image Unpacker", "EXT4 & boot guard", Icons.Outlined.Memory, onInspectImagePicker),
             QuickActionItem("Hex Viewer", "Stream raw bytes", Icons.Outlined.Code, onOpenHexViewerPicker),
             QuickActionItem("Analyze Firmware", "DTB / DTBO / ELF", Icons.Outlined.Build, onOpenFirmwareModule),
             QuickActionItem("Open Workspace", "$workspaceCount linked", Icons.Outlined.FolderOpen, onOpenWorkspace),

@@ -66,6 +66,12 @@ object PartitionForgeEngine {
             val minor = ByteReader.u16Le(hdr, 6)
             val headerSize = ByteReader.u32Le(hdr, 8)
             val tablesSize = ByteReader.u32Le(hdr, 44)
+            if (headerSize < 128L || headerSize > 64L * 1024L) {
+                return invalid("LP metadata headerSize ($headerSize B) is out of safe bounds (128 B – 64 KiB).")
+            }
+            if (tablesSize > 16L * 1024L * 1024L) {
+                return invalid("LP metadata tablesSize ($tablesSize B) exceeds 16 MiB safety limit.")
+            }
             if (major != 10) {
                 warnings += "Unexpected LP metadata major version $major (expected 10)."
             }

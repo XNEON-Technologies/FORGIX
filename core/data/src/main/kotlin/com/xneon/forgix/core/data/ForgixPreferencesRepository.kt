@@ -2,6 +2,7 @@ package com.xneon.forgix.core.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -21,7 +22,11 @@ import kotlinx.coroutines.flow.map
 import java.io.IOException
 
 private val Context.forgixDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "xneon_forgix_preferences"
+    name = "xneon_forgix_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler {
+        ForgixDiagnosticsLog.warn("Preferences", "Corrupted preferences file replaced with defaults.")
+        emptyPreferences()
+    }
 )
 
 class ForgixPreferencesRepository(private val context: Context) {

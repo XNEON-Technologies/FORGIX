@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Info
@@ -89,6 +90,7 @@ import com.xneon.forgix.core.model.StorageSnapshot
 import com.xneon.forgix.core.model.ThemeMode
 import com.xneon.forgix.core.model.UpdateCheckResult
 import com.xneon.forgix.ui.ForgixActions
+import com.xneon.forgix.ui.components.ForgixBugReportDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,6 +103,7 @@ fun SettingsScreen(
     onOpenHelp: () -> Unit
 ) {
     val spacing = ForgixThemeTokens.spacing
+    var showBugReportDialog by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -167,6 +170,24 @@ fun SettingsScreen(
         }
 
         item {
+            ForgixCard(onClick = { showBugReportDialog = true }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Report a Bug / Send Feedback", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Open XNEON-Technologies/FORGIX issues with pre-filled device info",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                }
+            }
+        }
+
+        item {
             ForgixCard(onClick = onOpenHelp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -202,6 +223,10 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showBugReportDialog) {
+        ForgixBugReportDialog(onDismiss = { showBugReportDialog = false })
+    }
 }
 
 @Composable
@@ -214,6 +239,7 @@ fun SettingsDetailScreen(
     onOpenLicenses: () -> Unit
 ) {
     val spacing = ForgixThemeTokens.spacing
+    var showBugReportDialog by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -813,6 +839,7 @@ private fun AboutSettingsContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateCheckResult>(UpdateCheckResult.Idle) }
+    var showBugDialog by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ForgixCard {
@@ -880,6 +907,12 @@ private fun AboutSettingsContent(
                     Text("Official Website (xneon.store)")
                 }
                 OutlinedButton(
+                    onClick = { showBugDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Report a Bug on GitHub")
+                }
+                OutlinedButton(
                     onClick = { ForgixActions.openExternalUrl(context, BuildConfig.GITHUB_REPOSITORY) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -887,6 +920,10 @@ private fun AboutSettingsContent(
                 }
             }
         }
+    }
+
+    if (showBugDialog) {
+        ForgixBugReportDialog(onDismiss = { showBugDialog = false })
     }
 }
 

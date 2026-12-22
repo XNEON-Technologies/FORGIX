@@ -179,6 +179,7 @@ class ForgixTaskManager(
                     }
                 }
                 val summary = request.work(execCtx)
+                ForgixDiagnosticsLog.info("Task", "Completed '${current.name}'")
                 val finished = current.copy(
                     status = TaskStatus.COMPLETED,
                     bytesProcessed = current.totalBytes ?: current.bytesProcessed,
@@ -206,6 +207,7 @@ class ForgixTaskManager(
                 taskDao.upsert(TaskEntity.fromDomain(cancelled))
                 cancelNotification(id.hashCode())
             } catch (t: Throwable) {
+                ForgixDiagnosticsLog.error("Task", "Failed '${current.name}'", t)
                 val failed = current.copy(
                     status = TaskStatus.FAILED,
                     completedAtMillis = System.currentTimeMillis(),

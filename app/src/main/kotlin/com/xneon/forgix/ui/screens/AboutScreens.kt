@@ -40,6 +40,7 @@ import com.xneon.forgix.core.designsystem.ForgixMetricRow
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.ui.ForgixActions
+import com.xneon.forgix.ui.components.ForgixBugReportDialog
 
 @Composable
 fun AboutScreen(
@@ -49,6 +50,7 @@ fun AboutScreen(
     val context = LocalContext.current
     val spacing = ForgixThemeTokens.spacing
     var showLicenseDialog by remember { mutableStateOf(false) }
+    var showBugReportDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -170,6 +172,12 @@ fun AboutScreen(
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
                     }
                     OutlinedButton(
+                        onClick = { showBugReportDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Report a Bug on GitHub")
+                    }
+                    OutlinedButton(
                         onClick = { showLicenseDialog = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -206,6 +214,10 @@ fun AboutScreen(
                 OutlinedButton(onClick = { showLicenseDialog = false }) { Text("Close") }
             }
         )
+    }
+
+    if (showBugReportDialog) {
+        ForgixBugReportDialog(onDismiss = { showBugReportDialog = false })
     }
 }
 

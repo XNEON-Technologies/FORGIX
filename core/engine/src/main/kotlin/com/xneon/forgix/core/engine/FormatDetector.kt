@@ -102,7 +102,7 @@ object FormatDetector {
                 displayName = label,
                 category = FormatCategory.ARCHIVE,
                 confidence = DetectionConfidence.HEADER_MATCH,
-                summary = "ZIP container signature verified. Full browsing and extraction are planned in ArchiveForge (Phase 2).",
+                summary = "ZIP container signature verified. Browse, preview, extract, and create ZIPs in ArchiveForge, or run ROM diagnostics in DroidDoctor.",
                 suggestedModule = ModuleId.ARCHIVEFORGE,
                 magicHex = ByteReader.toHex(header, 0, 4),
                 headerFields = fields
@@ -118,7 +118,7 @@ object FormatDetector {
                 displayName = "GZIP Compressed Stream",
                 category = FormatCategory.ARCHIVE,
                 confidence = DetectionConfidence.HEADER_MATCH,
-                summary = "GZIP stream detected ($methodLabel). Decompression is planned in ArchiveForge (Phase 2).",
+                summary = "GZIP stream detected ($methodLabel). Streaming decompression and TAR.GZ browsing are available in ArchiveForge.",
                 suggestedModule = ModuleId.ARCHIVEFORGE,
                 magicHex = ByteReader.toHex(header, 0, 2),
                 headerFields = buildList {
@@ -136,7 +136,7 @@ object FormatDetector {
                 displayName = "XZ Compressed Archive",
                 category = FormatCategory.ARCHIVE,
                 confidence = DetectionConfidence.HEADER_MATCH,
-                summary = "XZ container magic matched. Extraction is planned in ArchiveForge (Phase 2).",
+                summary = "XZ container magic matched. Streaming decompression and TAR.XZ extraction are available in ArchiveForge.",
                 suggestedModule = ModuleId.ARCHIVEFORGE,
                 magicHex = ByteReader.toHex(header, 0, 6),
                 headerFields = fileSizeBytes?.let { listOf(HeaderField("File Size", Formatters.formatBytes(it))) }.orEmpty()
@@ -152,7 +152,7 @@ object FormatDetector {
                 displayName = "7-Zip Archive (v$major.$minor)",
                 category = FormatCategory.ARCHIVE,
                 confidence = DetectionConfidence.HEADER_MATCH,
-                summary = "7z archive signature verified. Extraction is planned in ArchiveForge (Phase 2).",
+                summary = "7z archive signature verified. Entry browsing, preview, and extraction are available in ArchiveForge.",
                 suggestedModule = ModuleId.ARCHIVEFORGE,
                 magicHex = ByteReader.toHex(header, 0, 6),
                 headerFields = buildList {
@@ -169,7 +169,7 @@ object FormatDetector {
                 displayName = "TAR Archive (POSIX ustar)",
                 category = FormatCategory.ARCHIVE,
                 confidence = DetectionConfidence.HEADER_MATCH,
-                summary = "POSIX ustar header detected at offset 0x101. Browsing and extraction are planned in ArchiveForge (Phase 2).",
+                summary = "POSIX ustar header detected at offset 0x101. Browsing, text preview, and extraction are available in ArchiveForge.",
                 suggestedModule = ModuleId.ARCHIVEFORGE,
                 magicHex = ByteReader.toHex(header, 257, 5),
                 headerFields = fileSizeBytes?.let { listOf(HeaderField("File Size", Formatters.formatBytes(it))) }.orEmpty()
@@ -226,11 +226,17 @@ object FormatDetector {
                 category = FormatCategory.ARCHIVE,
                 confidence = DetectionConfidence.EXTENSION_ONLY,
                 summary = "Raw Brotli streams have no fixed magic bytes, so this identification is based on file extension only.",
-                suggestedModule = ModuleId.ARCHIVEFORGE,
+                suggestedModule = if (fileName.lowercase(Locale.US).endsWith(".new.dat.br")) ModuleId.IMAGEFORGE else ModuleId.ARCHIVEFORGE,
                 magicHex = ByteReader.toHex(header, 0, minOf(8, header.size)),
-                notes = "Decompression support is planned in ArchiveForge (Phase 2)."
+                notes = "Decompress raw .br in ArchiveForge or reconstruct *.new.dat.br + *.transfer.list in ImageForge."
             )
         }
+
+        // 17b. Picture / Media formats (PNG, JPEG, WEBP, GIF, BMP)
+        detectPictureFormat(header, fileSizeBytes)?.let { return it }
+
+        // 17c. Filesystem Images (EXT2/3/4, EROFS, F2FS, SquashFS, CPIO)
+        detectFilesystemFormat(header, fileSizeBytes)?.let { return it }
 
         // 18. Text / Log / Config detection
         if (looksLikeUtf8Text(header)) {
@@ -325,7 +331,7 @@ object FormatDetector {
             val ramdiskSize = ByteReader.u32Le(header, 12)
             val osVersionRaw = ByteReader.u32Le(header, 16)
             val headerSize = ByteReader.u32Le(header, 20)
-            val cmdline = ByteReader.asciiZ(header, 44, 1536)
+            val cmdline = if (header.size >= 48) ByteReader.asciiZ(header, 44, minOf(1536, header.size - 44)) else ""
 
             fields += HeaderField("Header Size", "$headerSize bytes")
             fields += HeaderField("Kernel Size", Formatters.formatBytes(kernelSize))
@@ -345,7 +351,7 @@ object FormatDetector {
             displayName = "Android Boot Image ($roleHint, v$headerVersion)",
             category = FormatCategory.BOOT_IMAGE,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified ANDROID! boot header v$headerVersion. Component extraction and repacking are planned in BootForge (Phase 3).",
+            summary = "Verified ANDROID! boot header v$headerVersion. Open in BootForge to inspect, unpack components, replace payloads, or repack safely.",
             suggestedModule = ModuleId.BOOTFORGE,
             magicHex = ByteReader.toHex(header, 0, 8),
             headerFields = fields
@@ -378,7 +384,7 @@ object FormatDetector {
             displayName = "Android Vendor Boot Image (v$headerVersion)",
             category = FormatCategory.BOOT_IMAGE,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified VNDRBOOT header v$headerVersion. Extraction and repacking are planned in BootForge (Phase 3).",
+            summary = "Verified VNDRBOOT header v$headerVersion. Open in BootForge to unpack vendor_ramdisk/DTB/bootconfig and repack.",
             suggestedModule = ModuleId.BOOTFORGE,
             magicHex = ByteReader.toHex(header, 0, 8),
             headerFields = fields
@@ -414,7 +420,7 @@ object FormatDetector {
             displayName = "Android Sparse Image (v$major.$minor)",
             category = FormatCategory.PARTITION_IMAGE,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified Android sparse header. Sparse-to-raw and raw-to-sparse conversion are planned in ImageForge (Phase 3).",
+            summary = "Verified Android sparse header. Convert sparse↔raw in ImageForge or unpack wrapped EXT filesystems in General Image Unpacker.",
             suggestedModule = ModuleId.IMAGEFORGE,
             magicHex = ByteReader.toHex(header, 0, 4),
             headerFields = fields
@@ -439,7 +445,7 @@ object FormatDetector {
             displayName = "Android OTA Payload (CrAU v$version)",
             category = FormatCategory.OTA_PAYLOAD,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified CrAU OTA payload header. Protobuf manifest inspection and partition extraction are planned in PayloadForge (Phase 3).",
+            summary = "Verified CrAU OTA payload header. Decode protobuf manifests and extract partitions in PayloadForge.",
             suggestedModule = ModuleId.PAYLOADFORGE,
             magicHex = ByteReader.toHex(header, 0, 4),
             headerFields = fields
@@ -467,7 +473,7 @@ object FormatDetector {
             displayName = "Dynamic Partition Image (super.img)",
             category = FormatCategory.PARTITION_IMAGE,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified Android LpMetadataGeometry header. Full logical partition table parsing and extraction are planned in PartitionForge (Phase 3).",
+            summary = "Verified Android LpMetadataGeometry header. Inspect logical partition tables and extract partitions in PartitionForge.",
             suggestedModule = ModuleId.PARTITIONFORGE,
             magicHex = ByteReader.toHex(header, offset, 4),
             headerFields = fields
@@ -495,7 +501,7 @@ object FormatDetector {
             displayName = "Flattened Device Tree (DTB)",
             category = FormatCategory.FIRMWARE,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified FDT header. Deep node tree inspection is planned in FirmwareForge (Phase 2).",
+            summary = "Verified FDT header. Inspect node tree, properties, and string table in FirmwareForge.",
             suggestedModule = ModuleId.FIRMWAREFORGE,
             magicHex = ByteReader.toHex(header, 0, 4),
             headerFields = fields
@@ -526,7 +532,7 @@ object FormatDetector {
             displayName = "Android DTBO Table ($entryCount entries)",
             category = FormatCategory.FIRMWARE,
             confidence = DetectionConfidence.HEADER_MATCH,
-            summary = "Verified Android DTBO table header. Entry extraction is planned in FirmwareForge (Phase 2).",
+            summary = "Verified Android DTBO table header. Inspect table entries and FDT bounds in FirmwareForge.",
             suggestedModule = ModuleId.FIRMWAREFORGE,
             magicHex = ByteReader.toHex(header, 0, 4),
             headerFields = fields
@@ -578,9 +584,9 @@ object FormatDetector {
             category = FormatCategory.FIRMWARE,
             confidence = DetectionConfidence.HEADER_MATCH,
             summary = if (isMbn) {
-                "Verified ELF header inside .mbn firmware image. Qualcomm MBN hash-segment parsing is planned in FirmwareForge (Phase 2)."
+                "Verified ELF header inside .mbn firmware image. Inspect MBN hash segments and ELF sections in FirmwareForge."
             } else {
-                "Verified ELF header ($elfClass, $archLabel). Section and symbol inspection are planned in FirmwareForge (Phase 2)."
+                "Verified ELF header ($elfClass, $archLabel). Inspect program/section headers and symbols in FirmwareForge."
             },
             suggestedModule = ModuleId.FIRMWAREFORGE,
             magicHex = ByteReader.toHex(header, 0, 4),
@@ -615,6 +621,241 @@ object FormatDetector {
             }
         }
         return sampleLen > 0 && (printable.toFloat() / sampleLen.toFloat()) >= 0.85f
+    }
+
+    private fun detectPictureFormat(header: ByteArray, fileSizeBytes: Long?): FormatDetectionResult? {
+        // PNG (89 50 4E 47 0D 0A 1A 0A) + IHDR width/height
+        if (ByteReader.matchesBytes(header, 0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)) {
+            val fields = mutableListOf(HeaderField("Container", "PNG (Portable Network Graphics)"))
+            if (header.size >= 26 && ByteReader.matchesAscii(header, 12, "IHDR")) {
+                val w = ByteReader.u32Be(header, 16)
+                val h = ByteReader.u32Be(header, 20)
+                val depth = ByteReader.u8(header, 24)
+                val colorType = ByteReader.u8(header, 25)
+                fields += HeaderField("Resolution", "${w} × ${h} px")
+                fields += HeaderField("Bit Depth / Color", "$depth-bit (type $colorType)")
+            }
+            fileSizeBytes?.let { fields += HeaderField("File Size", Formatters.formatBytes(it)) }
+            return FormatDetectionResult(
+                formatId = "picture_png",
+                displayName = "PNG Picture Image",
+                category = FormatCategory.IMAGE_MEDIA,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Standard PNG raster picture verified. View visual preview and resolution metadata directly in FORGIX.",
+                suggestedModule = null,
+                magicHex = ByteReader.toHex(header, 0, 8),
+                headerFields = fields
+            )
+        }
+        // JPEG (FF D8 FF)
+        if (ByteReader.matchesBytes(header, 0, 0xFF, 0xD8, 0xFF)) {
+            val fields = mutableListOf(HeaderField("Container", "JPEG / JFIF / Exif"))
+            parseJpegDimensions(header)?.let { (w, h) ->
+                fields += HeaderField("Resolution", "${w} × ${h} px")
+            }
+            fileSizeBytes?.let { fields += HeaderField("File Size", Formatters.formatBytes(it)) }
+            return FormatDetectionResult(
+                formatId = "picture_jpeg",
+                displayName = "JPEG Picture Image",
+                category = FormatCategory.IMAGE_MEDIA,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Standard JPEG raster picture verified. Visual preview and metadata are supported instead of firmware parsing.",
+                suggestedModule = null,
+                magicHex = ByteReader.toHex(header, 0, 3),
+                headerFields = fields
+            )
+        }
+        // WEBP (RIFF....WEBP)
+        if (header.size >= 12 && ByteReader.matchesAscii(header, 0, "RIFF") && ByteReader.matchesAscii(header, 8, "WEBP")) {
+            val fields = mutableListOf(HeaderField("Container", "WebP (RIFF)"))
+            fileSizeBytes?.let { fields += HeaderField("File Size", Formatters.formatBytes(it)) }
+            return FormatDetectionResult(
+                formatId = "picture_webp",
+                displayName = "WebP Picture Image",
+                category = FormatCategory.IMAGE_MEDIA,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Standard WebP raster picture verified. Visual preview and metadata are supported.",
+                suggestedModule = null,
+                magicHex = ByteReader.toHex(header, 0, 12),
+                headerFields = fields
+            )
+        }
+        // GIF (GIF87a / GIF89a)
+        if (ByteReader.matchesAscii(header, 0, "GIF87a") || ByteReader.matchesAscii(header, 0, "GIF89a")) {
+            val fields = mutableListOf(HeaderField("Container", if (header[4] == '9'.code.toByte()) "GIF89a" else "GIF87a"))
+            if (header.size >= 10) {
+                fields += HeaderField("Resolution", "${ByteReader.u16Le(header, 6)} × ${ByteReader.u16Le(header, 8)} px")
+            }
+            fileSizeBytes?.let { fields += HeaderField("File Size", Formatters.formatBytes(it)) }
+            return FormatDetectionResult(
+                formatId = "picture_gif",
+                displayName = "GIF Picture Image",
+                category = FormatCategory.IMAGE_MEDIA,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Standard GIF image verified. Visual preview and metadata are supported.",
+                suggestedModule = null,
+                magicHex = ByteReader.toHex(header, 0, 6),
+                headerFields = fields
+            )
+        }
+        // BMP (42 4D)
+        if (header.size >= 26 && ByteReader.matchesBytes(header, 0, 0x42, 0x4D)) {
+            val w = ByteReader.u32Le(header, 18)
+            val h = ByteReader.u32Le(header, 22)
+            if (w in 1L..65535L && h in 1L..65535L) {
+                val fields = buildList {
+                    add(HeaderField("Container", "Windows BMP"))
+                    add(HeaderField("Resolution", "${w} × ${h} px"))
+                    fileSizeBytes?.let { add(HeaderField("File Size", Formatters.formatBytes(it))) }
+                }
+                return FormatDetectionResult(
+                    formatId = "picture_bmp",
+                    displayName = "BMP Picture Image",
+                    category = FormatCategory.IMAGE_MEDIA,
+                    confidence = DetectionConfidence.HEADER_MATCH,
+                    summary = "Standard BMP bitmap picture verified. Visual preview and metadata are supported.",
+                    suggestedModule = null,
+                    magicHex = ByteReader.toHex(header, 0, 2),
+                    headerFields = fields
+                )
+            }
+        }
+        return null
+    }
+
+    private fun detectFilesystemFormat(header: ByteArray, fileSizeBytes: Long?): FormatDetectionResult? {
+        // EXT2 / EXT3 / EXT4 superblock at offset 1024 -> magic 0xEF53 at +0x38 (1080)
+        if (header.size >= 1160 && ByteReader.u16Le(header, 1080) == 0xEF53) {
+            val sb = 1024
+            val logBlk = ByteReader.u32Le(header, sb + 0x18).toInt().coerceIn(0, 6)
+            val blkSize = 1024 shl logBlk
+            val compat = ByteReader.u32Le(header, sb + 0x5C)
+            val incompat = ByteReader.u32Le(header, sb + 0x60)
+            val hasJournal = (compat and 0x0004L) != 0L
+            val hasExtents = (incompat and 0x0040L) != 0L
+            val has64Bit = (incompat and 0x0080L) != 0L
+            val variant = when {
+                hasExtents || has64Bit -> "EXT4 Filesystem Image"
+                hasJournal -> "EXT3 Filesystem Image"
+                else -> "EXT2 Filesystem Image"
+            }
+            val label = ByteReader.asciiZ(header, sb + 0x78, 16)
+            val blocksCountLo = ByteReader.u32Le(header, sb + 0x04)
+            val blocksCountHi = if (has64Bit && header.size >= sb + 0x154) ByteReader.u32Le(header, sb + 0x150) else 0L
+            val blocksCount = (blocksCountHi shl 32) or blocksCountLo
+            val fields = buildList {
+                add(HeaderField("Magic", "0xEF53 @ 0x438"))
+                add(HeaderField("Block Size", "$blkSize bytes"))
+                add(HeaderField("Total Blocks", blocksCount.toString()))
+                if (label.isNotEmpty()) add(HeaderField("Volume Name", label))
+                add(HeaderField("Extents / Journal", "${if (hasExtents) "Yes" else "No"} / ${if (hasJournal) "Yes" else "No"}"))
+                fileSizeBytes?.let { add(HeaderField("File Size", Formatters.formatBytes(it))) }
+            }
+            return FormatDetectionResult(
+                formatId = "ext_filesystem",
+                displayName = variant,
+                category = FormatCategory.PARTITION_IMAGE,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Verified $variant superblock. Unpack, inspect metadata/SELinux contexts, and repack in General Image Unpacker / ImageForge.",
+                suggestedModule = ModuleId.IMAGEFORGE,
+                magicHex = ByteReader.toHex(header, 1080, 2),
+                headerFields = fields
+            )
+        }
+        // EROFS superblock at offset 1024 (magic 0xE0F5E1E2 LE)
+        if (header.size >= 1088 && ByteReader.u32Le(header, 1024) == 0xE0F5E1E2L) {
+            val blkBits = ByteReader.u8(header, 1024 + 12)
+            val blkSize = if (blkBits in 9..16) 1 shl blkBits else 4096
+            val volName = ByteReader.asciiZ(header, 1024 + 64, 16)
+            val fields = buildList {
+                add(HeaderField("Magic", "0xE0F5E1E2 (EROFS)"))
+                add(HeaderField("Block Size", "$blkSize bytes"))
+                if (volName.isNotEmpty()) add(HeaderField("Volume Name", volName))
+                fileSizeBytes?.let { add(HeaderField("File Size", Formatters.formatBytes(it))) }
+            }
+            return FormatDetectionResult(
+                formatId = "erofs",
+                displayName = "EROFS Filesystem Image",
+                category = FormatCategory.PARTITION_IMAGE,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Verified Android EROFS superblock. Inspection supported; extraction/repacking of EROFS compressed layouts is not currently implemented.",
+                suggestedModule = ModuleId.IMAGEFORGE,
+                magicHex = ByteReader.toHex(header, 1024, 4),
+                headerFields = fields,
+                notes = "EROFS extraction and repacking are unsupported in v1.0.3."
+            )
+        }
+        // F2FS superblock at offset 1024 (magic 0xF2F52010 LE)
+        if (header.size >= 1080 && ByteReader.u32Le(header, 1024) == 0xF2F52010L) {
+            val major = ByteReader.u16Le(header, 1024 + 4)
+            val minor = ByteReader.u16Le(header, 1024 + 6)
+            val fields = buildList {
+                add(HeaderField("Magic", "0xF2F52010 (F2FS)"))
+                add(HeaderField("Format Version", "$major.$minor"))
+                fileSizeBytes?.let { add(HeaderField("File Size", Formatters.formatBytes(it))) }
+            }
+            return FormatDetectionResult(
+                formatId = "f2fs",
+                displayName = "F2FS Filesystem Image ($major.$minor)",
+                category = FormatCategory.PARTITION_IMAGE,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Verified F2FS superblock. Inspection supported; extraction and repacking of F2FS are not implemented.",
+                suggestedModule = ModuleId.IMAGEFORGE,
+                magicHex = ByteReader.toHex(header, 1024, 4),
+                headerFields = fields,
+                notes = "F2FS extraction and repacking are unsupported in v1.0.3."
+            )
+        }
+        // SquashFS ("hsqs" LE or "sqsh" BE)
+        if (ByteReader.matchesAscii(header, 0, "hsqs") || ByteReader.matchesAscii(header, 0, "sqsh")) {
+            return FormatDetectionResult(
+                formatId = "squashfs",
+                displayName = "SquashFS Filesystem Image",
+                category = FormatCategory.PARTITION_IMAGE,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "Verified SquashFS header. Read-only detection supported; SquashFS extraction is not implemented.",
+                suggestedModule = ModuleId.IMAGEFORGE,
+                magicHex = ByteReader.toHex(header, 0, 4),
+                headerFields = fileSizeBytes?.let { listOf(HeaderField("File Size", Formatters.formatBytes(it))) }.orEmpty(),
+                notes = "SquashFS extraction and repacking are unsupported in v1.0.3."
+            )
+        }
+        // CPIO newc ("070701" or "070702")
+        if (ByteReader.matchesAscii(header, 0, "070701") || ByteReader.matchesAscii(header, 0, "070702")) {
+            return FormatDetectionResult(
+                formatId = "cpio",
+                displayName = "CPIO Archive (SVR4 newc)",
+                category = FormatCategory.ARCHIVE,
+                confidence = DetectionConfidence.HEADER_MATCH,
+                summary = "SVR4 CPIO ramdisk archive signature verified.",
+                suggestedModule = ModuleId.BOOTFORGE,
+                magicHex = ByteReader.toHex(header, 0, 6),
+                headerFields = fileSizeBytes?.let { listOf(HeaderField("File Size", Formatters.formatBytes(it))) }.orEmpty(),
+                notes = "If this came from a boot image ramdisk, inspect/repack with BootForge."
+            )
+        }
+        return null
+    }
+
+    private fun parseJpegDimensions(data: ByteArray): Pair<Int, Int>? {
+        var i = 2
+        while (i + 4 < data.size) {
+            if (ByteReader.u8(data, i) != 0xFF) break
+            while (i < data.size && ByteReader.u8(data, i) == 0xFF) i++
+            if (i >= data.size) break
+            val marker = ByteReader.u8(data, i++)
+            if (marker == 0xD8 || marker == 0xD9 || marker == 0x01 || marker in 0xD0..0xD7) continue
+            if (i + 2 > data.size) break
+            val segLen = ByteReader.u16Be(data, i)
+            if (segLen < 2 || i + segLen > data.size) break
+            if (marker in 0xC0..0xC3 && i + 7 < data.size) {
+                val h = ByteReader.u16Be(data, i + 3)
+                val w = ByteReader.u16Be(data, i + 5)
+                if (w > 0 && h > 0) return w to h
+            }
+            i += segLen
+        }
+        return null
     }
 
     private fun readUpTo(stream: InputStream, maxBytes: Int): ByteArray {

@@ -59,10 +59,13 @@ import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.engine.BootForgeEngine
+import com.xneon.forgix.core.engine.FormatDetector
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.engine.Sha256Hasher
 import com.xneon.forgix.core.model.BootDirectoryPlan
 import com.xneon.forgix.core.model.BootImagePlan
+import com.xneon.forgix.core.model.FormatDetectionResult
+import com.xneon.forgix.core.model.ModuleId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,7 +78,8 @@ fun BootForgeScreen(
     container: ForgixContainer,
     initialUri: String?,
     onBack: () -> Unit,
-    onOpenActivity: () -> Unit
+    onOpenActivity: () -> Unit,
+    onOpenModule: (ModuleId, String?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -89,6 +93,7 @@ fun BootForgeScreen(
     var fileName by remember { mutableStateOf("boot.img") }
     var stagedFile by remember { mutableStateOf<File?>(null) }
     var plan by remember { mutableStateOf<BootImagePlan?>(null) }
+    var wrongFormatHint by remember { mutableStateOf<FormatDetectionResult?>(null) }
 
     // Directory-repack mode state (Repack directly from unpacked folder)
     var repackDirTreeUri by remember { mutableStateOf<Uri?>(null) }
@@ -146,52 +151,54 @@ fun BootForgeScreen(
             outputLocation = destLabel,
             totalBytes = plan?.components?.sumOf { it.sizeBytes }
         ) { ctx ->
-            val srcTemp = stagedFile?.takeIf { it.exists() }
-                ?: container.fileRepository.stageUriToTempFile(
-                    Uri.parse(srcUriStr),
-                    container.systemInfo.tempWorkspaceDir(),
-                    "boot_"
-                )
-            val folderName = currentName.substringBeforeLast('.') + "_unpacked"
-            val outDirDoc = container.fileRepository.ensureSubDirectory(treeUri, rootDoc, folderName)
-            val unpackRes = BootForgeEngine.unpack(
-                sourceFile = srcTemp,
-                displayName = currentName,
-                onWriteHeader = { hdrName, hdrBytes ->
-                    val sha = Sha256Hasher.compute(hdrBytes.inputStream())
-                    container.fileRepository.writeStreamToRelativePath(
-                        treeRootUri = treeUri,
-                        baseDirDocUri = outDirDoc,
-                        relativePath = hdrName,
-                        input = hdrBytes.inputStream(),
-                        mimeType = "application/octet-stream"
-                    )
-                    sha
-                },
-                onWriteComponent = { compFileName, stream, _ ->
-                    val tempComp = File.createTempFile("comp_", ".bin", container.systemInfo.tempWorkspaceDir())
-                    try {
-                        tempComp.outputStream().use { out -> stream.copyTo(out, 64 * 1024) }
-                        val sha = tempComp.inputStream().use { Sha256Hasher.compute(it) }
-                        tempComp.inputStream().use { inp ->
-                            container.fileRepository.writeStreamToRelativePath(treeUri, outDirDoc, compFileName, inp)
-                        }
+            val srcTemp = container.fileRepository.stageUriToTempFile(
+                Uri.parse(srcUriStr),
+                container.systemInfo.tempWorkspaceDir(),
+                "boot_"
+            )
+            try {
+                val folderName = currentName.substringBeforeLast('.') + "_unpacked"
+                val outDirDoc = container.fileRepository.ensureSubDirectory(treeUri, rootDoc, folderName)
+                val unpackRes = BootForgeEngine.unpack(
+                    sourceFile = srcTemp,
+                    displayName = currentName,
+                    onWriteHeader = { hdrName, hdrBytes ->
+                        val sha = Sha256Hasher.compute(hdrBytes.inputStream())
+                        container.fileRepository.writeStreamToRelativePath(
+                            treeRootUri = treeUri,
+                            baseDirDocUri = outDirDoc,
+                            relativePath = hdrName,
+                            input = hdrBytes.inputStream(),
+                            mimeType = "application/octet-stream"
+                        )
                         sha
-                    } finally {
-                        tempComp.delete()
-                    }
-                },
-                onProgress = { done, total -> ctx.reportProgress(done, total) }
-            )
-            container.fileRepository.writeStreamToRelativePath(
-                treeRootUri = treeUri,
-                baseDirDocUri = outDirDoc,
-                relativePath = BootForgeEngine.METADATA_FILE_NAME,
-                input = unpackRes.metadataJson.byteInputStream(Charsets.UTF_8),
-                mimeType = "text/plain"
-            )
-            if (srcTemp != stagedFile) srcTemp.delete()
-            "Unpacked ${unpackRes.extractedComponents.size} component(s) + ${BootForgeEngine.HEADER_FILE_NAME} to $folderName"
+                    },
+                    onWriteComponent = { compFileName, stream, _ ->
+                        val tempComp = File.createTempFile("comp_", ".bin", container.systemInfo.tempWorkspaceDir())
+                        try {
+                            tempComp.outputStream().use { out -> stream.copyTo(out, 64 * 1024) }
+                            val sha = tempComp.inputStream().use { Sha256Hasher.compute(it) }
+                            tempComp.inputStream().use { inp ->
+                                container.fileRepository.writeStreamToRelativePath(treeUri, outDirDoc, compFileName, inp)
+                            }
+                            sha
+                        } finally {
+                            tempComp.delete()
+                        }
+                    },
+                    onProgress = { done, total -> ctx.reportProgress(done, total) }
+                )
+                container.fileRepository.writeStreamToRelativePath(
+                    treeRootUri = treeUri,
+                    baseDirDocUri = outDirDoc,
+                    relativePath = BootForgeEngine.METADATA_FILE_NAME,
+                    input = unpackRes.metadataJson.byteInputStream(Charsets.UTF_8),
+                    mimeType = "text/plain"
+                )
+                "Unpacked ${unpackRes.extractedComponents.size} component(s) + ${BootForgeEngine.HEADER_FILE_NAME} to $folderName"
+            } finally {
+                srcTemp.delete()
+            }
         }
         Toast.makeText(context, "Boot unpack queued in Activity.", Toast.LENGTH_SHORT).show()
         onOpenActivity()
@@ -212,12 +219,11 @@ fun BootForgeScreen(
             outputLocation = destLabel,
             totalBytes = null
         ) { ctx ->
-            val srcTemp = stagedFile?.takeIf { it.exists() }
-                ?: container.fileRepository.stageUriToTempFile(
-                    Uri.parse(srcUriStr),
-                    container.systemInfo.tempWorkspaceDir(),
-                    "boot_"
-                )
+            val srcTemp = container.fileRepository.stageUriToTempFile(
+                Uri.parse(srcUriStr),
+                container.systemInfo.tempWorkspaceDir(),
+                "boot_"
+            )
             val stagedReps = mutableMapOf<String, File>()
             try {
                 for ((compId, pair) in replSnapshot) {
@@ -243,7 +249,7 @@ fun BootForgeScreen(
                 "Repacked ${res.outputName} (${Formatters.formatBytes(res.outputSizeBytes)}) SHA-256: ${res.sha256.take(12)}…$warnNote"
             } finally {
                 stagedReps.values.forEach { it.delete() }
-                if (srcTemp != stagedFile) srcTemp.delete()
+                srcTemp.delete()
             }
         }
         Toast.makeText(context, "Boot repack queued in Activity.", Toast.LENGTH_SHORT).show()
@@ -414,6 +420,7 @@ fun BootForgeScreen(
         loadingMessage = "Validating boot image header…"
         errorMessage = null
         plan = null
+        wrongFormatHint = null
         replacements.clear()
         stagedFile?.delete()
         stagedFile = null
@@ -423,22 +430,32 @@ fun BootForgeScreen(
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(uriStr)
-                val (name, _) = container.fileRepository.queryBasicMeta(uri)
+                val (name, sz) = container.fileRepository.queryBasicMeta(uri)
+                val det = container.fileRepository.openInputStream(uri).use { inp ->
+                    FormatDetector.detect(inp, name, sz.takeIf { it > 0L })
+                }
                 val temp = container.fileRepository.stageUriToTempFile(
                     uri,
                     container.systemInfo.tempWorkspaceDir(),
                     "boot_"
                 )
-                val p = BootForgeEngine.analyzeFile(temp, name)
-                Triple(name, temp, p)
+                val p = try {
+                    BootForgeEngine.analyzeFile(temp, name)
+                } finally {
+                    temp.delete()
+                }
+                Triple(name, p, det)
             }
-        }.onSuccess { (name, temp, p) ->
+        }.onSuccess { (name, p, det) ->
             fileName = name
-            stagedFile = temp
             plan = p
             isLoading = false
             if (!p.valid) {
-                errorMessage = p.warnings.joinToString("\n").ifBlank { "Unsupported or invalid boot image." }
+                wrongFormatHint = det
+                val routeHint = det.suggestedModule?.takeIf { it != ModuleId.BOOTFORGE }?.let {
+                    "\nDetected: ${det.displayName}. Recommended module: ${it.routeKey.replaceFirstChar { ch -> ch.uppercase() }}."
+                }.orEmpty()
+                errorMessage = (p.warnings.joinToString("\n").ifBlank { "Unsupported or invalid boot image." }) + routeHint
             } else if (intentForRun == BootFileIntent.UNPACK) {
                 unpackDestLauncher.launch(null)
             }
@@ -505,7 +522,18 @@ fun BootForgeScreen(
                 }
             } else if (errorMessage != null) {
                 item(key = "error", contentType = "state") {
-                    ForgixErrorState("BootForge validation failed", errorMessage!!)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ForgixErrorState("BootForge validation failed", errorMessage!!)
+                        val hintMod = wrongFormatHint?.suggestedModule?.takeIf { it != ModuleId.BOOTFORGE }
+                        if (hintMod != null && activeUri != null) {
+                            Button(
+                                onClick = { onOpenModule(hintMod, activeUri) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open in ${hintMod.routeKey.replaceFirstChar { it.uppercase() }}")
+                            }
+                        }
+                    }
                 }
             } else if (repackDirPlan != null) {
                 val dp = repackDirPlan!!

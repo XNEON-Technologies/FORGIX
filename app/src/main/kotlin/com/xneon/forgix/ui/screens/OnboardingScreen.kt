@@ -75,10 +75,10 @@ private val onboardingPages = listOf(
     OnboardingPage(
         icon = Icons.Outlined.VerifiedUser,
         badge = "TRANSPARENT ARCHITECTURE",
-        title = "Built in Phases, Tested in Cloud CI",
-        description = "Phase 1 ships the full app foundation, theme engine, SAF file manager, workspace manager, streaming header inspection, hex viewer, and SHA-256 task manager.",
+        title = "Built for Real Engineering, Zero Bloat",
+        description = "Inspect, unpack, and repack Android boot images, EXT2/3/4 partitions, sparse images, OTA payloads, super.img dynamic partitions, archives, and firmware binaries cleanly on-device.",
         highlights = listOf(
-            "Unpack/repack, payload extraction, and archive editing follow in Phases 2–4",
+            "Smart format detection routes boot.img directly to BootForge",
             "No fake progress bars or simulated tools",
             "Developed By Shivansh Ranjan Tripathi • GPLv3"
         )

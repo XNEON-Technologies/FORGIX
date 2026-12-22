@@ -31,13 +31,14 @@ object ModuleRegistry {
         EngineeringModuleDescriptor(
             id = ModuleId.IMAGEFORGE,
             name = "ImageForge",
-            shortDescription = "Sparse ↔ raw conversion & DAT.BR transfer-list reconstruction.",
-            purpose = "Inspect Android sparse chunk tables, stream-convert sparse↔raw images, decompress Brotli streams, and reconstruct raw partition images from *.new.dat.br + *.transfer.list.",
+            shortDescription = "General EXT2/3/4 unpack/repack, sparse ↔ raw & DAT.BR reconstruction.",
+            purpose = "Includes General Image Unpacker & Repacker (EXT2/3/4 unpack/repack preserving modes & SELinux contexts with boot.img guard), Android sparse ↔ raw conversion, Brotli decompression, and DAT.BR transfer-list IMG reconstruction.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 3 Complete",
+            targetPhase = "v1.0.3 Complete",
             supportsDirectInspect = true,
             supportedExtensions = listOf("img", "bin", "raw", "br", "dat"),
             capabilities = listOf(
+                CapabilityItem("General IMG Unpack & Repack (EXT2/3/4)", "Auto-detect raw or sparse EXT2/3/4 images, extract files with POSIX/SELinux metadata, and repack verified EXT4 images (with automatic boot.img → BootForge routing).", true, "v1.0.3"),
                 CapabilityItem("Sparse Inspection & Conversion", "Inspect RAW/FILL/DONT_CARE/CRC32 chunks and stream-convert sparse ↔ raw with SHA-256.", true, "Phase 3"),
                 CapabilityItem("Brotli Decompression (.dat.br)", "Decompress *.new.dat.br cleanly without confusing raw decompression for reconstructed IMG.", true, "Phase 3"),
                 CapabilityItem("Transfer-List IMG Reconstruction", "Parse transfer.list (v1–v4) and reconstruct raw partition images for full-OTA new/zero/erase commands.", true, "Phase 3")
@@ -154,18 +155,21 @@ object ModuleRegistry {
     )
 
     val supportedFormats: List<SupportedFormatReference> = listOf(
-        SupportedFormatReference("Android Boot Image (v0–v4)", listOf("img"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Header detection & metadata", "Component unpack / repack"),
-        SupportedFormatReference("Vendor Boot Image (v3–v4)", listOf("img"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Header detection & metadata", "Component unpack / repack"),
-        SupportedFormatReference("Android Sparse Image", listOf("img", "bin"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Header detection & raw size estimate", "Sparse ↔ raw conversion"),
-        SupportedFormatReference("OTA Payload (CrAU)", listOf("bin"), FormatCategory.OTA_PAYLOAD, ModuleId.PAYLOADFORGE, "Header & signature offset inspection", "Manifest decode & extraction"),
-        SupportedFormatReference("Dynamic Partition (super.img)", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.PARTITIONFORGE, "LpMetadataGeometry detection", "Logical partition table & extraction"),
-        SupportedFormatReference("Device Tree Blob (DTB)", listOf("dtb"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Header, nodes, props & bounds check", "DTB diffing"),
-        SupportedFormatReference("Android DTBO Table", listOf("dtbo", "img"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Table header & entry validation", "Entry extraction"),
-        SupportedFormatReference("ELF / MBN-wrapped ELF", listOf("elf", "mbn", "so"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Headers, sections, symbols & MBN segments", "Disassembly (deferred)"),
-        SupportedFormatReference("ZIP / APK", listOf("zip", "apk"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview, extract & create ZIP", "Complete"),
-        SupportedFormatReference("TAR / TAR.GZ / XZ / BZ2 / ZST / GZIP / LZ4 / 7Z", listOf("tar", "gz", "tgz", "xz", "txz", "bz2", "zst", "lz4", "7z"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview & extract", "Non-ZIP archive creation"),
-        SupportedFormatReference("Brotli (raw stream)", listOf("br"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Extension detect & streaming decompress", "DAT.BR reconstruction (Phase 3)"),
-        SupportedFormatReference("Logs / Properties / Scripts", listOf("log", "txt", "prop", "json", "xml", "sh", "rc"), FormatCategory.TEXT_CONFIG, ModuleId.DROIDDOCTOR, "UTF-8 text & hex preview", "Diagnostics (Phase 4)")
+        SupportedFormatReference("Android Boot Image (v0–v4)", listOf("img"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Inspect, unpack components & page-aligned repack", "AVB v4 re-signing not bundled"),
+        SupportedFormatReference("Vendor Boot Image (v3–v4)", listOf("img"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Inspect, unpack vendor_ramdisk/DTB/bootconfig & repack", "AVB re-signing not bundled"),
+        SupportedFormatReference("EXT2 / EXT3 / EXT4 Partition Image", listOf("img", "raw"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Inspect, unpack with POSIX/SELinux manifest & repack EXT4", "Complete in General Image Unpacker"),
+        SupportedFormatReference("Android Sparse Image", listOf("img", "bin"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Sparse ↔ raw conversion & wrapped EXT4 unpack/repack", "Complete"),
+        SupportedFormatReference("EROFS / F2FS / SquashFS Image", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Magic & superblock inspection", "Extraction/repacking unsupported"),
+        SupportedFormatReference("OTA Payload (CrAU)", listOf("bin"), FormatCategory.OTA_PAYLOAD, ModuleId.PAYLOADFORGE, "Protobuf manifest decode & full-OTA partition extraction", "Incremental delta ops & repacking unsupported"),
+        SupportedFormatReference("Dynamic Partition (super.img)", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.PARTITIONFORGE, "Read-only liblp v10.x table & logical partition extraction", "Repacking & device flashing excluded"),
+        SupportedFormatReference("Device Tree Blob (DTB)", listOf("dtb"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Header, nodes, props & bounds check", "Read-only (no DTB editing/repack)"),
+        SupportedFormatReference("Android DTBO Table", listOf("dtbo", "img"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Table header, entry bounds & FDT magic check", "Read-only"),
+        SupportedFormatReference("ELF / MBN-wrapped ELF", listOf("elf", "mbn", "so"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Headers, sections, symbols & MBN segments", "Disassembly excluded"),
+        SupportedFormatReference("ZIP / APK", listOf("zip", "apk"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview, extract & create ZIP (files/folders)", "Complete"),
+        SupportedFormatReference("TAR / TAR.GZ / XZ / BZ2 / ZST / GZIP / LZ4 / 7Z", listOf("tar", "gz", "tgz", "xz", "txz", "bz2", "zst", "lz4", "7z"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, text preview & safe streaming extract", "Non-ZIP archive creation unsupported"),
+        SupportedFormatReference("DAT.BR + transfer.list (v1–v4)", listOf("br", "dat", "list"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Brotli decompress & full-OTA partition IMG reconstruction", "Incremental patch ops unsupported"),
+        SupportedFormatReference("Pictures (PNG / JPEG / WebP / GIF / BMP)", listOf("png", "jpg", "jpeg", "webp", "gif", "bmp"), FormatCategory.IMAGE_MEDIA, ModuleId.IMAGEFORGE, "Header dimension detect & downsampled picture preview", "Raster image editing excluded"),
+        SupportedFormatReference("Logs / Properties / Scripts", listOf("log", "txt", "prop", "json", "xml", "sh", "rc"), FormatCategory.TEXT_CONFIG, ModuleId.DROIDDOCTOR, "UTF-8 text & hex preview + ROM diagnostics", "Complete")
     )
 
     fun byId(id: ModuleId): EngineeringModuleDescriptor =

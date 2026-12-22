@@ -49,8 +49,11 @@ import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
+import com.xneon.forgix.core.engine.FormatDetector
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.engine.PayloadForgeEngine
+import com.xneon.forgix.core.model.FormatDetectionResult
+import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.PayloadManifestReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,7 +66,8 @@ fun PayloadForgeScreen(
     container: ForgixContainer,
     initialUri: String?,
     onBack: () -> Unit,
-    onOpenActivity: () -> Unit
+    onOpenActivity: () -> Unit,
+    onOpenModule: (ModuleId, String?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val spacing = ForgixThemeTokens.spacing
@@ -74,6 +78,7 @@ fun PayloadForgeScreen(
     var fileName by remember { mutableStateOf("payload.bin") }
     var stagedFile by remember { mutableStateOf<File?>(null) }
     var report by remember { mutableStateOf<PayloadManifestReport?>(null) }
+    var wrongFormatHint by remember { mutableStateOf<FormatDetectionResult?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingPartitions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -107,8 +112,7 @@ fun PayloadForgeScreen(
                 outputLocation = destLabel,
                 totalBytes = partInfo?.sizeBytes?.takeIf { it > 0L }
             ) { ctx ->
-                val srcTemp = stagedFile?.takeIf { it.exists() }
-                    ?: container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), container.systemInfo.tempWorkspaceDir(), "payload_")
+                val srcTemp = container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), container.systemInfo.tempWorkspaceDir(), "payload_")
                 val tempOut = File.createTempFile("part_${partName}_", ".img", container.systemInfo.tempWorkspaceDir())
                 try {
                     val res = PayloadForgeEngine.extractPartition(srcTemp, partName, tempOut) { done, total ->
@@ -126,7 +130,7 @@ fun PayloadForgeScreen(
                     "Wrote $actualName (${Formatters.formatBytes(res.bytesWritten)}) • $matchNote"
                 } finally {
                     tempOut.delete()
-                    if (srcTemp != stagedFile) srcTemp.delete()
+                    srcTemp.delete()
                 }
             }
         }
@@ -141,22 +145,34 @@ fun PayloadForgeScreen(
         isLoading = true
         errorMessage = null
         report = null
+        wrongFormatHint = null
         stagedFile?.delete()
         stagedFile = null
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(uriStr)
-                val (name, _) = container.fileRepository.queryBasicMeta(uri)
+                val (name, sz) = container.fileRepository.queryBasicMeta(uri)
+                val det = container.fileRepository.openInputStream(uri).use { inp ->
+                    FormatDetector.detect(inp, name, sz.takeIf { it > 0L })
+                }
                 val temp = container.fileRepository.stageUriToTempFile(uri, container.systemInfo.tempWorkspaceDir(), "payload_")
-                Triple(name, temp, PayloadForgeEngine.inspectPayload(temp))
+                val rep = try {
+                    PayloadForgeEngine.inspectPayload(temp)
+                } finally {
+                    temp.delete()
+                }
+                Triple(name, rep, det)
             }
-        }.onSuccess { (n, t, r) ->
+        }.onSuccess { (n, r, det) ->
             fileName = n
-            stagedFile = t
             report = r
             isLoading = false
             if (!r.valid) {
-                errorMessage = r.warnings.joinToString("\n").ifBlank { "Invalid CrAU payload.bin file." }
+                wrongFormatHint = det
+                val routeHint = det.suggestedModule?.takeIf { it != ModuleId.PAYLOADFORGE }?.let {
+                    "\nDetected: ${det.displayName}. Recommended module: ${it.routeKey.replaceFirstChar { ch -> ch.uppercase() }}."
+                }.orEmpty()
+                errorMessage = (r.warnings.joinToString("\n").ifBlank { "Invalid CrAU payload.bin file." }) + routeHint
             } else if (intent == PayloadFileIntent.UNPACK_ALL) {
                 val extractable = r.partitions.filter { it.fullySupportedForExtract }.map { it.name }
                 if (extractable.isEmpty()) {
@@ -216,7 +232,18 @@ fun PayloadForgeScreen(
                 }
             } else if (errorMessage != null) {
                 item(key = "error", contentType = "state") {
-                    ForgixErrorState("PayloadForge validation failed", errorMessage!!)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ForgixErrorState("PayloadForge validation failed", errorMessage!!)
+                        val hintMod = wrongFormatHint?.suggestedModule?.takeIf { it != ModuleId.PAYLOADFORGE }
+                        if (hintMod != null && activeUri != null) {
+                            Button(
+                                onClick = { onOpenModule(hintMod, activeUri) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open in ${hintMod.routeKey.replaceFirstChar { it.uppercase() }}")
+                            }
+                        }
+                    }
                 }
             } else if (report != null) {
                 val r = report!!

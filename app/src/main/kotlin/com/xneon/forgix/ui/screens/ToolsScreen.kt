@@ -66,6 +66,7 @@ private sealed interface ToolListItem {
 @Composable
 fun ToolsScreen(
     onOpenModule: (ModuleId) -> Unit,
+    onOpenGeneralImage: () -> Unit = {},
     onOpenFormatsReference: () -> Unit,
     onOpenFilePicker: () -> Unit,
     onOpenSearch: () -> Unit
@@ -118,40 +119,73 @@ fun ToolsScreen(
         }
 
         item(key = "tools_quick_cards", contentType = "quick_cards") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ForgixCard(
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenFilePicker
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Inspect Any File", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Magic bytes & hex preview",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ForgixCard(onClick = onOpenGeneralImage) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("General Image Unpacker & Repacker", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "EXT2/3/4 raw & sparse images with SELinux/POSIX manifest + automatic boot.img → BootForge guard",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                ForgixCard(
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenFormatsReference
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.FormatListBulleted,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Format Matrix", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${ModuleRegistry.supportedFormats.size} tracked formats",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ForgixCard(
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenFilePicker
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Inspect Any File", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Magic bytes, picture & hex preview",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    ForgixCard(
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenFormatsReference
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FormatListBulleted,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("Format Matrix", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${ModuleRegistry.supportedFormats.size} tracked formats",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

@@ -63,6 +63,7 @@ import com.xneon.forgix.ui.screens.FileInspectorScreen
 import com.xneon.forgix.ui.screens.FileManagerScreen
 import com.xneon.forgix.ui.screens.FirmwareForgeScreen
 import com.xneon.forgix.ui.screens.FormatsReferenceScreen
+import com.xneon.forgix.ui.screens.GeneralImageScreen
 import com.xneon.forgix.ui.screens.GlobalSearchScreen
 import com.xneon.forgix.ui.screens.HelpCenterScreen
 import com.xneon.forgix.ui.screens.HomeDashboardScreen
@@ -287,8 +288,7 @@ fun ForgixAppRoot(
                         globalFilePicker.launch(arrayOf("*/*"))
                     },
                     onInspectImagePicker = {
-                        nextPickerTab = "overview"
-                        globalFilePicker.launch(arrayOf("*/*"))
+                        navController.navigate(ForgixRoutes.generalImage())
                     },
                     onOpenHexViewerPicker = {
                         nextPickerTab = "hex"
@@ -321,6 +321,7 @@ fun ForgixAppRoot(
             composable(ForgixRoutes.TOOLS) {
                 ToolsScreen(
                     onOpenModule = { id -> navigateToModule(id) },
+                    onOpenGeneralImage = { navController.navigate(ForgixRoutes.generalImage()) },
                     onOpenFormatsReference = { navController.navigate(ForgixRoutes.FORMATS) },
                     onOpenFilePicker = {
                         nextPickerTab = "overview"
@@ -491,6 +492,7 @@ fun ForgixAppRoot(
                     recentFiles = recentDomain,
                     onBack = { navController.popBackStack() },
                     onOpenModule = { id -> navigateToModule(id, uri) },
+                    onOpenGeneralImage = { targetUri -> navController.navigate(ForgixRoutes.generalImage(targetUri)) },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
                 )
             }
@@ -541,7 +543,8 @@ fun ForgixAppRoot(
                     container = container,
                     initialUri = entry.arguments?.getString("uri"),
                     onBack = { navController.popBackStack() },
-                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
+                    onOpenModule = { id, uriStr -> navigateToModule(id, uriStr) }
                 )
             }
 
@@ -553,6 +556,23 @@ fun ForgixAppRoot(
                     container = container,
                     initialUri = entry.arguments?.getString("uri"),
                     onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
+                    onOpenGeneralImage = { targetUri -> navController.navigate(ForgixRoutes.generalImage(targetUri)) },
+                    onOpenModule = { id, uriStr -> navigateToModule(id, uriStr) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.GENERAL_IMAGE,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                GeneralImageScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenModule = { id, uriStr -> navigateToModule(id, uriStr) },
+                    onOpenHexViewer = { targetUri -> navController.navigate(ForgixRoutes.inspector(targetUri, "hex")) },
+                    onOpenFileManager = { treeUri -> navController.navigate(ForgixRoutes.fileManager(treeUri)) },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
                 )
             }
@@ -565,7 +585,8 @@ fun ForgixAppRoot(
                     container = container,
                     initialUri = entry.arguments?.getString("uri"),
                     onBack = { navController.popBackStack() },
-                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
+                    onOpenModule = { id, uriStr -> navigateToModule(id, uriStr) }
                 )
             }
 
@@ -577,7 +598,8 @@ fun ForgixAppRoot(
                     container = container,
                     initialUri = entry.arguments?.getString("uri"),
                     onBack = { navController.popBackStack() },
-                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
+                    onOpenModule = { id, uriStr -> navigateToModule(id, uriStr) }
                 )
             }
 

@@ -146,8 +146,7 @@ fun ArchiveForgeScreen(
             var temp: File? = null
             try {
                 if (meta.format.requiresSeekableFile) {
-                    temp = stagedFile?.takeIf { it.exists() }
-                        ?: container.fileRepository.stageUriToTempFile(srcUri, container.systemInfo.tempWorkspaceDir(), "7z_")
+                    temp = container.fileRepository.stageUriToTempFile(srcUri, container.systemInfo.tempWorkspaceDir(), "7z_")
                 }
                 val result = ArchiveEngine.extractArchive(
                     openStream = { container.fileRepository.openInputStream(srcUri) },
@@ -175,7 +174,7 @@ fun ArchiveForgeScreen(
                 val warnNote = if (result.warnings.isNotEmpty()) " (${result.warnings.size} warning(s))" else ""
                 "Extracted ${result.extractedFiles} file(s), ${Formatters.formatBytes(result.totalBytesWritten)}$warnNote"
             } finally {
-                if (temp != null && temp != stagedFile) temp.delete()
+                temp?.delete()
             }
         }
         Toast.makeText(context, "Extraction queued in Activity.", Toast.LENGTH_SHORT).show()

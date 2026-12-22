@@ -48,6 +48,7 @@ enum class FormatCategory(val label: String) {
     OTA_PAYLOAD("OTA Payload"),
     FIRMWARE("Firmware / Binary"),
     ARCHIVE("Archive / Compression"),
+    IMAGE_MEDIA("Picture / Image Media"),
     TEXT_CONFIG("Text / Logs / Config"),
     UNKNOWN("Unknown Binary")
 }

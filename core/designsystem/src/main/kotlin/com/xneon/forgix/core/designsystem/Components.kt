@@ -1,9 +1,12 @@
 package com.xneon.forgix.core.designsystem
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -98,9 +102,26 @@ fun ForgixCard(
         .padding(spacing.cardPadding)
 
     if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed = if (motionEnabled) interactionSource.collectIsPressedAsState().value else false
+        val scale = if (motionEnabled) {
+            animateFloatAsState(
+                targetValue = if (pressed) 0.986f else 1f,
+                animationSpec = tween(durationMillis = 100, easing = ForgixMotionSpecs.StandardEase),
+                label = "forgixCardScale"
+            ).value
+        } else {
+            1f
+        }
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth(),
+            interactionSource = interactionSource,
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
             shape = shape,
             color = containerColor,
             border = border

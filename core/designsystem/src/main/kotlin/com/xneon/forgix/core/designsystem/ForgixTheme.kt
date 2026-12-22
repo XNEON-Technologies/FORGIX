@@ -1,6 +1,9 @@
 package com.xneon.forgix.core.designsystem
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -317,13 +320,38 @@ fun ForgixTheme(
     }
 
     val context = LocalContext.current
-    val colorScheme = remember(isDark, accentColor, dynamicColor, context) {
+    val baseColorScheme = remember(isDark, accentColor, dynamicColor, context) {
         if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else {
             if (isDark) forgixDarkColorScheme(accentColor) else forgixLightColorScheme(accentColor)
         }
     }
+
+    // Smoothly animate only high-impact anchor colors to give fluid theme transitions
+    // without allocating 29 simultaneous animated slots across the entire tree.
+    val colorAnimSpec = if (animationsEnabled) {
+        tween<Color>(durationMillis = ForgixMotionSpecs.THEME_COLOR_MS, easing = ForgixMotionSpecs.StandardEase)
+    } else {
+        snap()
+    }
+    val animPrimary = animateColorAsState(baseColorScheme.primary, colorAnimSpec, label = "themePrimary").value
+    val animBg = animateColorAsState(baseColorScheme.background, colorAnimSpec, label = "themeBg").value
+    val animSurface = animateColorAsState(baseColorScheme.surface, colorAnimSpec, label = "themeSurface").value
+    val animContainer = animateColorAsState(baseColorScheme.surfaceContainer, colorAnimSpec, label = "themeContainer").value
+    val animContainerHigh = animateColorAsState(baseColorScheme.surfaceContainerHigh, colorAnimSpec, label = "themeContainerHigh").value
+    val animOnSurface = animateColorAsState(baseColorScheme.onSurface, colorAnimSpec, label = "themeOnSurface").value
+    val animOnBg = animateColorAsState(baseColorScheme.onBackground, colorAnimSpec, label = "themeOnBg").value
+
+    val colorScheme = baseColorScheme.copy(
+        primary = animPrimary,
+        background = animBg,
+        surface = animSurface,
+        surfaceContainer = animContainer,
+        surfaceContainerHigh = animContainerHigh,
+        onSurface = animOnSurface,
+        onBackground = animOnBg
+    )
 
     val semanticColors = remember(isDark) {
         if (isDark) {

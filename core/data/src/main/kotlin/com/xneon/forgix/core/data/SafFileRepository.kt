@@ -36,6 +36,13 @@ data class RelativeFileEntry(
     val sizeBytes: Long
 )
 
+data class RelativeTreeEntry(
+    val relativePath: String,
+    val uri: Uri,
+    val isDirectory: Boolean,
+    val sizeBytes: Long
+)
+
 /**
  * Storage Access Framework (SAF) file repository honoring scoped storage rules.
  * Never assumes unrestricted filesystem access or overwrites existing files silently.
@@ -410,6 +417,51 @@ class SafFileRepository(private val context: Context) {
             }
             out.toByteArray()
         }
+    }
+
+    suspend fun collectTreeEntriesRecursively(
+        treeRootUri: Uri,
+        startDocUri: Uri = treeRootDocumentUri(treeRootUri),
+        maxEntries: Int = 10_000,
+        maxTotalBytes: Long = 4L * 1024L * 1024L * 1024L
+    ): Pair<List<RelativeTreeEntry>, List<String>> = withContext(Dispatchers.IO) {
+        val results = mutableListOf<RelativeTreeEntry>()
+        val warnings = mutableListOf<String>()
+        var totalBytes = 0L
+        val stack = ArrayDeque<Pair<Uri, String>>()
+        stack.addLast(startDocUri to "")
+
+        while (stack.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val (dirUri, prefix) = stack.removeLast()
+            val children = listChildrenFromDocument(treeRootUri, dirUri)
+            for (entry in children) {
+                currentCoroutineContext().ensureActive()
+                val cleanName = entry.name.replace('\\', '/').trim('/')
+                if (cleanName.isEmpty() || cleanName == "." || cleanName == ".." || cleanName.contains('/')) {
+                    warnings += "Skipped unsafe entry name: ${entry.name}"
+                    continue
+                }
+                if (results.size >= maxEntries) {
+                    warnings += "Stopped scanning at $maxEntries entries safety cap."
+                    return@withContext results to warnings
+                }
+                val rel = if (prefix.isEmpty()) cleanName else "$prefix/$cleanName"
+                val parsedUri = Uri.parse(entry.uriString)
+                if (entry.isDirectory) {
+                    results += RelativeTreeEntry(rel, parsedUri, isDirectory = true, sizeBytes = 0L)
+                    stack.addLast(parsedUri to rel)
+                } else {
+                    if (totalBytes + entry.sizeBytes > maxTotalBytes) {
+                        warnings += "Skipped remaining files after reaching 4 GiB folder cap."
+                        return@withContext results to warnings
+                    }
+                    totalBytes += entry.sizeBytes
+                    results += RelativeTreeEntry(rel, parsedUri, isDirectory = false, sizeBytes = entry.sizeBytes)
+                }
+            }
+        }
+        results to warnings
     }
 
     suspend fun collectFilesRecursively(

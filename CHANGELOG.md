@@ -2,6 +2,28 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.0.3] — Complete Engineering Capabilities, General Image Unpacker, Bug-Fix Hardening & Fluid Motion
+
+### Added
+- **General Image Unpacker & Repacker (`GeneralImageScreen` + `GeneralImageEngine` + `ExtImageEngine`)**:
+  - Streaming inspection, extraction (`forgix_fs_metadata.json` preserving POSIX modes, UID/GID, symlinks, and `security.selinux` xattrs), File Manager editing/browsing, and verified EXT4/sparse-EXT4 repacking.
+  - **Strict Android Boot Image Guard & Cross-Module Routing**: Automatically detects `boot.img`, `vendor_boot.img`, `init_boot.img`, and `recovery.img` via header validation, blocks wrong processing with an immediate warning, and provides 1-tap handoff to BootForge while preserving the selected file. Automatically routes `payload.bin`, `super.img`, DTB/DTBO/ELF/MBN, and archives to their dedicated tools.
+  - Downsampled picture preview and dimension/header inspection for PNG, JPEG, WEBP, GIF, and BMP images, plus honest read-only structural inspection for EROFS, F2FS, and SquashFS.
+- **GitHub Bug Reporting (`ForgixBugReportBuilder` + `ForgixBugReportDialog`)**:
+  - Accessible from Settings, Settings → About, About FORGIX, and Help Center.
+  - Structured issue composer (title, description, steps to reproduce, expected/actual behaviour, FORGIX version, Android version, device info) with opt-in sanitized diagnostic logs (`ForgixDiagnosticsLog`) opening `https://github.com/XNEON-Technologies/FORGIX/issues/new` after user review.
+- **UI Frame Timing & Smooth Motion (`ForgixMotionSpecs`, `ForgixFrameDiagnostics`)**:
+  - Responsive 180 ms anchor theme color interpolation, GPU-composited `graphicsLayer` press feedback, `AnimatedContent` state swaps, and real `Window.OnFrameMetricsAvailableListener` diagnostics (60/90/120 Hz frame pacing & jank counter) in Help Center while respecting reduced-motion settings.
+
+### Fixed
+- Eliminated `DisposableEffect` temporary-file deletion races during background task execution across BootForge, PayloadForge, PartitionForge, and ArchiveForge.
+- Added `ReplaceFileCorruptionHandler` fallback in DataStore preferences and startup `runCatching` resilience in `MainActivity`.
+- Added strict allocation caps on `PartitionForgeEngine` (`headerSize` and `tablesSize <= 16 MiB`) and bounds checks on `v3`/`v4` boot cmdline parsing to prevent crafted-header OOMs.
+- Replaced stale Phase-1 `"planned"` copy across `FormatDetector`, `FormatsReferenceScreen`, `OnboardingScreen`, `README.md`, and `ARCHITECTURE.md`.
+
+### Verified
+- Added `GeneralImageAndExtTest` covering EXT4 Original → Unpack → Modify → Sparse Repack → Verify round-trip, boot.img guard & routing, picture media, malformed/truncated/crafted OOM inputs, and GitHub bug report sanitization.
+
 ## [1.0.2] — Global Immediate Unpack/Repack UX & Folder Repacking
 
 ### Added / Improved

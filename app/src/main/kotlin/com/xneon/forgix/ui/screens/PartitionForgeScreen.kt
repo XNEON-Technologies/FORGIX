@@ -49,9 +49,12 @@ import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
+import com.xneon.forgix.core.engine.FormatDetector
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.engine.ImageForgeEngine
 import com.xneon.forgix.core.engine.PartitionForgeEngine
+import com.xneon.forgix.core.model.FormatDetectionResult
+import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.SuperImageReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,7 +67,8 @@ fun PartitionForgeScreen(
     container: ForgixContainer,
     initialUri: String?,
     onBack: () -> Unit,
-    onOpenActivity: () -> Unit
+    onOpenActivity: () -> Unit,
+    onOpenModule: (ModuleId, String?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val spacing = ForgixThemeTokens.spacing
@@ -75,6 +79,7 @@ fun PartitionForgeScreen(
     var fileName by remember { mutableStateOf("super.img") }
     var stagedFile by remember { mutableStateOf<File?>(null) }
     var report by remember { mutableStateOf<SuperImageReport?>(null) }
+    var wrongFormatHint by remember { mutableStateOf<FormatDetectionResult?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingPartitions by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -108,8 +113,7 @@ fun PartitionForgeScreen(
                 outputLocation = destLabel,
                 totalBytes = info?.sizeBytes?.takeIf { it > 0L }
             ) { ctx ->
-                val srcTemp = stagedFile?.takeIf { it.exists() }
-                    ?: container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), container.systemInfo.tempWorkspaceDir(), "super_")
+                val srcTemp = container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), container.systemInfo.tempWorkspaceDir(), "super_")
                 try {
                     val (outUri, actualName) = container.fileRepository.createOutputFileNonColliding(treeUri, rootDoc, "$partName.img")
                     val res = container.fileRepository.openOutputStream(outUri).use { out ->
@@ -119,7 +123,7 @@ fun PartitionForgeScreen(
                     }
                     "Wrote $actualName (${Formatters.formatBytes(res.outputSizeBytes)}) SHA-256: ${res.sha256.take(12)}…"
                 } finally {
-                    if (srcTemp != stagedFile) srcTemp.delete()
+                    srcTemp.delete()
                 }
             }
         }
@@ -134,30 +138,43 @@ fun PartitionForgeScreen(
         isLoading = true
         errorMessage = null
         report = null
+        wrongFormatHint = null
         stagedFile?.delete()
         stagedFile = null
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(uriStr)
                 val (name, sz) = container.fileRepository.queryBasicMeta(uri)
+                val det = container.fileRepository.openInputStream(uri).use { inp ->
+                    FormatDetector.detect(inp, name, sz.takeIf { it > 0L })
+                }
                 val isSparse = container.fileRepository.openInputStream(uri).use { inp ->
                     ImageForgeEngine.inspectSparse(inp, sz).valid
                 }
                 if (isSparse) {
+                    wrongFormatHint = det
                     throw IllegalArgumentException(
                         "\"$name\" is an Android sparse image. Convert it to a raw image first using ImageForge (Sparse → Raw)."
                     )
                 }
                 val temp = container.fileRepository.stageUriToTempFile(uri, container.systemInfo.tempWorkspaceDir(), "super_")
-                Triple(name, temp, PartitionForgeEngine.inspectSuper(temp))
+                val rep = try {
+                    PartitionForgeEngine.inspectSuper(temp)
+                } finally {
+                    temp.delete()
+                }
+                Triple(name, rep, det)
             }
-        }.onSuccess { (n, t, r) ->
+        }.onSuccess { (n, r, det) ->
             fileName = n
-            stagedFile = t
             report = r
             isLoading = false
             if (!r.valid) {
-                errorMessage = r.warnings.joinToString("\n").ifBlank { "Invalid or unsupported super.img." }
+                wrongFormatHint = det
+                val routeHint = det.suggestedModule?.takeIf { it != ModuleId.PARTITIONFORGE }?.let {
+                    "\nDetected: ${det.displayName}. Recommended module: ${it.routeKey.replaceFirstChar { ch -> ch.uppercase() }}."
+                }.orEmpty()
+                errorMessage = (r.warnings.joinToString("\n").ifBlank { "Invalid or unsupported super.img." }) + routeHint
             } else if (intent == PartitionFileIntent.UNPACK_ALL) {
                 val extractable = r.partitions.filter { it.sizeBytes > 0L }.map { it.name }
                 if (extractable.isEmpty()) {
@@ -217,7 +234,18 @@ fun PartitionForgeScreen(
                 }
             } else if (errorMessage != null) {
                 item(key = "error", contentType = "state") {
-                    ForgixErrorState("PartitionForge validation failed", errorMessage!!)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ForgixErrorState("PartitionForge validation failed", errorMessage!!)
+                        val hintMod = wrongFormatHint?.suggestedModule?.takeIf { it != ModuleId.PARTITIONFORGE }
+                        if (hintMod != null && activeUri != null) {
+                            Button(
+                                onClick = { onOpenModule(hintMod, activeUri) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open in ${hintMod.routeKey.replaceFirstChar { it.uppercase() }}")
+                            }
+                        }
+                    }
                 }
             } else if (report != null) {
                 val r = report!!

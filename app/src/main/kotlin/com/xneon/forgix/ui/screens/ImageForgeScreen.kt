@@ -55,8 +55,12 @@ import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.engine.DatBrEngine
+import com.xneon.forgix.core.engine.FormatDetector
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.engine.ImageForgeEngine
+import com.xneon.forgix.core.model.FormatCategory
+import com.xneon.forgix.core.model.FormatDetectionResult
+import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.SparseImageReport
 import com.xneon.forgix.core.model.TransferListReport
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +75,9 @@ fun ImageForgeScreen(
     container: ForgixContainer,
     initialUri: String?,
     onBack: () -> Unit,
-    onOpenActivity: () -> Unit
+    onOpenActivity: () -> Unit,
+    onOpenGeneralImage: (String?) -> Unit = {},
+    onOpenModule: (ModuleId, String?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val spacing = ForgixThemeTokens.spacing
@@ -85,6 +91,7 @@ fun ImageForgeScreen(
     var imgName by remember { mutableStateOf("image.img") }
     var imgSize by remember { mutableStateOf(0L) }
     var sparseReport by remember { mutableStateOf<SparseImageReport?>(null) }
+    var detectedHint by remember { mutableStateOf<FormatDetectionResult?>(null) }
     var imgLoading by remember { mutableStateOf(false) }
     var imgError by remember { mutableStateOf<String?>(null) }
     var pendingConvertDirection by remember { mutableStateOf("toRaw") }
@@ -274,24 +281,34 @@ fun ImageForgeScreen(
         imgLoading = true
         imgError = null
         sparseReport = null
+        detectedHint = null
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(uStr)
                 val (name, sz) = container.fileRepository.queryBasicMeta(uri)
+                val det = container.fileRepository.openInputStream(uri).use { inp ->
+                    FormatDetector.detect(inp, name, sz.takeIf { it > 0L })
+                }
                 val rep = container.fileRepository.openInputStream(uri).use { inp ->
                     ImageForgeEngine.inspectSparse(inp, sz)
                 }
-                Triple(name, sz, rep)
+                Triple(name, sz, rep to det)
             }
-        }.onSuccess { (n, s, r) ->
+        }.onSuccess { (n, s, pair) ->
+            val (r, det) = pair
             imgName = n
             imgSize = s
             sparseReport = r
+            detectedHint = det
             imgLoading = false
+            if (det.category == FormatCategory.BOOT_IMAGE) {
+                imgError = "Android Boot Image (${det.displayName}) detected. Do not sparse-convert boot images — open BootForge instead."
+                return@onSuccess
+            }
             when (intent) {
                 ImgFileIntent.SPARSE_TO_RAW -> {
                     if (!r.valid) {
-                        imgError = "Selected file is not a valid Android sparse image (${r.warnings.joinToString(" ")}). Use Raw → Sparse instead."
+                        imgError = "Selected file is not a valid Android sparse image (${r.warnings.joinToString(" ")}). Detected: ${det.displayName}."
                     } else {
                         pendingConvertDirection = "toRaw"
                         convertDestLauncher.launch(null)
@@ -387,9 +404,14 @@ fun ImageForgeScreen(
                                     pendingImgIntent = ImgFileIntent.INSPECT
                                     openImgLauncher.launch(arrayOf("*/*"))
                                 }
+                            ),
+                            ForgixModuleAction(
+                                label = "General IMG",
+                                icon = Icons.Outlined.Storage,
+                                onClick = { onOpenGeneralImage(imgUri) }
                             )
                         ),
-                        capabilityNote = "Single-file streaming conversion (64 KiB / 4 MiB buffers) • Raw → Sparse expects a single .img file"
+                        capabilityNote = "Single-file streaming conversion • Use General IMG for EXT2/3/4 unpack & repack"
                     )
                 }
 
@@ -399,7 +421,18 @@ fun ImageForgeScreen(
                     }
                 } else if (imgError != null) {
                     item(key = "img_error", contentType = "state") {
-                        ForgixErrorState("ImageForge validation error", imgError!!)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ForgixErrorState("ImageForge validation error", imgError!!)
+                            val hintMod = detectedHint?.suggestedModule?.takeIf { it != ModuleId.IMAGEFORGE }
+                            if (hintMod != null && imgUri != null) {
+                                Button(
+                                    onClick = { onOpenModule(hintMod, imgUri) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Open in ${hintMod.routeKey.replaceFirstChar { it.uppercase() }}")
+                                }
+                            }
+                        }
                     }
                 } else if (sparseReport != null) {
                     val rep = sparseReport!!

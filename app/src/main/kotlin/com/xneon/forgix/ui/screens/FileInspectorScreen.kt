@@ -1,6 +1,9 @@
 package com.xneon.forgix.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,12 +15,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -63,6 +69,7 @@ import com.xneon.forgix.core.designsystem.ForgixThemeTokens
 import com.xneon.forgix.core.engine.BinaryPreviewReader
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.model.DetectionConfidence
+import com.xneon.forgix.core.model.FormatCategory
 import com.xneon.forgix.core.model.HexDumpLine
 import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.RecentFileRecord
@@ -76,6 +83,7 @@ fun FileInspectorScreen(
     recentFiles: List<RecentFileRecord>,
     onBack: () -> Unit,
     onOpenModule: (ModuleId) -> Unit,
+    onOpenGeneralImage: (String) -> Unit = {},
     onOpenActivity: () -> Unit
 ) {
     val context = LocalContext.current
@@ -93,6 +101,7 @@ fun FileInspectorScreen(
     }
 
     var metadata by remember(uriString) { mutableStateOf<InspectedFileMetadata?>(null) }
+    var picturePreview by remember(uriString) { mutableStateOf<Bitmap?>(null) }
     var loadError by remember(uriString) { mutableStateOf<String?>(null) }
     var isLoading by remember(uriString) { mutableStateOf(true) }
 
@@ -112,8 +121,27 @@ fun FileInspectorScreen(
     LaunchedEffect(uriString) {
         isLoading = true
         loadError = null
-        runCatching { container.fileRepository.inspectFile(uri) }
-            .onSuccess { metadata = it }
+        picturePreview = null
+        runCatching {
+            val inspected = container.fileRepository.inspectFile(uri)
+            val bmp = if (inspected.detection.category == FormatCategory.IMAGE_MEDIA) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val optsBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        container.fileRepository.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, optsBounds) }
+                        var sample = 1
+                        while ((optsBounds.outWidth / sample) > 1024 || (optsBounds.outHeight / sample) > 1024) sample *= 2
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        container.fileRepository.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, opts) }
+                    }.getOrNull()
+                }
+            } else null
+            inspected to bmp
+        }
+            .onSuccess { (meta, bmp) ->
+                metadata = meta
+                picturePreview = bmp
+            }
             .onFailure { loadError = it.message ?: "Unable to read file metadata." }
         isLoading = false
     }
@@ -195,9 +223,11 @@ fun FileInspectorScreen(
                 when (selectedTab) {
                     0 -> OverviewTab(
                         meta = meta,
+                        picturePreview = picturePreview,
                         cachedSha256 = cachedSha256,
                         hashQueuedMessage = hashQueuedMessage,
                         onOpenModule = onOpenModule,
+                        onOpenGeneralImage = { onOpenGeneralImage(meta.uriString) },
                         onComputeSha256 = {
                             ForgixActions.startSha256Task(container, meta.uriString, meta.displayName, meta.sizeBytes)
                             hashQueuedMessage = "SHA-256 task queued. Track real byte progress in Activity."
@@ -258,9 +288,11 @@ fun FileInspectorScreen(
 @Composable
 private fun OverviewTab(
     meta: InspectedFileMetadata,
+    picturePreview: Bitmap?,
     cachedSha256: String?,
     hashQueuedMessage: String?,
     onOpenModule: (ModuleId) -> Unit,
+    onOpenGeneralImage: () -> Unit,
     onComputeSha256: () -> Unit,
     onCopySha256: (String) -> Unit,
     onOpenActivity: () -> Unit
@@ -316,10 +348,31 @@ private fun OverviewTab(
                         Text(note, style = MaterialTheme.typography.bodySmall, color = sem.warning)
                     }
                 }
-                if (det.suggestedModule != null) {
+                if (picturePreview != null) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(onClick = { onOpenModule(det.suggestedModule!!) }) {
-                        Text("Open ${det.suggestedModule!!.routeKey.replaceFirstChar { it.uppercase() }} Module")
+                    Image(
+                        bitmap = picturePreview.asImageBitmap(),
+                        contentDescription = meta.displayName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .clip(MaterialTheme.shapes.small)
+                    )
+                }
+                if (det.suggestedModule != null || det.formatId in setOf("ext_filesystem", "android_sparse")) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        det.suggestedModule?.let { mod ->
+                            OutlinedButton(onClick = { onOpenModule(mod) }) {
+                                Text("Open ${mod.routeKey.replaceFirstChar { it.uppercase() }} Module")
+                            }
+                        }
+                        if (det.formatId in setOf("ext_filesystem", "android_sparse")) {
+                            Button(onClick = onOpenGeneralImage) {
+                                Text("General IMG Unpacker")
+                            }
+                        }
                     }
                 }
             }

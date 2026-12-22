@@ -52,7 +52,7 @@ fun FormatsReferenceScreen(
                 Column {
                     Text("Supported Format Matrix", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Accurate Phase 1 detection vs planned operations.",
+                        "Real format capabilities and documented scope.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -69,8 +69,8 @@ fun FormatsReferenceScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                ForgixMetricRow("Phase 1", item.phase1Support)
-                ForgixMetricRow("Planned", item.plannedSupport)
+                ForgixMetricRow("Supported", item.phase1Support)
+                ForgixMetricRow("Scope / Limits", item.plannedSupport)
             }
         }
     }

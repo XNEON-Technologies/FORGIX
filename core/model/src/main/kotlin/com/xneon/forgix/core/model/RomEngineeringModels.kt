@@ -253,3 +253,93 @@ data class LpExtractionResult(
     val sha256: String,
     val warnings: List<String>
 )
+
+enum class ExtEntryType(val label: String) {
+    REGULAR("File"),
+    DIRECTORY("Directory"),
+    SYMLINK("Symlink"),
+    OTHER("Other")
+}
+
+data class ExtFsEntryInfo(
+    val path: String,
+    val type: ExtEntryType,
+    val modeOctal: String,
+    val uid: Int,
+    val gid: Int,
+    val sizeBytes: Long,
+    val selinuxContext: String? = null,
+    val symlinkTarget: String? = null
+)
+
+data class ExtImageReport(
+    val valid: Boolean,
+    val filesystemVariant: String,
+    val volumeName: String,
+    val uuid: String,
+    val blockSize: Int,
+    val blocksCount: Long,
+    val freeBlocksCount: Long,
+    val inodesCount: Long,
+    val inodeSize: Int,
+    val totalImageBytes: Long,
+    val hasExtents: Boolean,
+    val has64Bit: Boolean,
+    val hasJournal: Boolean,
+    val directoryCount: Int,
+    val regularFileCount: Int,
+    val symlinkCount: Int,
+    val entries: List<ExtFsEntryInfo>,
+    val truncatedListing: Boolean,
+    val supportsUnpack: Boolean,
+    val supportsRepack: Boolean,
+    val warnings: List<String>
+)
+
+data class ExtUnpackResult(
+    val filesystemVariant: String,
+    val extractedFiles: Int,
+    val createdDirectories: Int,
+    val symlinksRecorded: Int,
+    val totalBytesWritten: Long,
+    val metadataJson: String,
+    val warnings: List<String>
+)
+
+data class ExtRepackResult(
+    val outputName: String,
+    val outputSizeBytes: Long,
+    val sparseWrapped: Boolean,
+    val entriesPacked: Int,
+    val verifiedOk: Boolean,
+    val sha256: String,
+    val warnings: List<String>
+)
+
+enum class GeneralImageKind {
+    BOOT_IMAGE,
+    OTA_PAYLOAD,
+    SUPER_PARTITION,
+    FIRMWARE,
+    ARCHIVE,
+    PICTURE_MEDIA,
+    EXT_FILESYSTEM,
+    SPARSE_EXT_FILESYSTEM,
+    SPARSE_SUPER,
+    SPARSE_RAW_OTHER,
+    READ_ONLY_FS,
+    UNSUPPORTED
+}
+
+data class GeneralImageInspection(
+    val fileName: String,
+    val fileSizeBytes: Long,
+    val kind: GeneralImageKind,
+    val formatTitle: String,
+    val warningBanner: String?,
+    val recommendedModule: ModuleId?,
+    val sparseReport: SparseImageReport? = null,
+    val extReport: ExtImageReport? = null,
+    val readOnlyFsDetails: List<HeaderField> = emptyList(),
+    val notes: List<String> = emptyList()
+)

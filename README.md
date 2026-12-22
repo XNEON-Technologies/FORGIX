@@ -5,7 +5,7 @@
 XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack Compose, and Material 3 by **XNEON Technologies** (**Developed By Shivansh Ranjan Tripathi**).
 
 - **Application ID**: `com.xneon.forgix`
-- **Version**: `1.0.0-rc1` (Release Candidate)
+- **Version**: `1.0.3` (Single Unified APK)
 - **Minimum Android**: Android 10 (API 29)
 - **Target Architecture**: ARM64 (`arm64-v8a`)
 - **License**: [GNU General Public License v3.0](LICENSE)
@@ -15,14 +15,15 @@ XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack 
 
 ---
 
-## Complete Feature Matrix (v1.0.0-rc1)
+## Complete Feature Matrix (v1.0.3)
 
-All 9 modules are implemented and marked `AVAILABLE` in [ModuleRegistry.kt](core/engine/src/main/kotlin/com/xneon/forgix/core/engine/ModuleRegistry.kt) with honest documentation of exact sub-feature boundaries:
+All 9 core modules are implemented inside one unified APK (`com.xneon.forgix`) and marked `AVAILABLE` in [ModuleRegistry.kt](core/engine/src/main/kotlin/com/xneon/forgix/core/engine/ModuleRegistry.kt), plus a dedicated **General Image Unpacker & Repacker** integrated directly with BootForge and the SAF File Manager:
 
-| Module | Status | Implemented Capabilities |
+| Module / Tool | Status | Implemented Capabilities |
 | --- | --- | --- |
-| **BootForge** | `AVAILABLE` | `boot.img` / `init_boot.img` / `recovery.img` (`v0–v4`) & `vendor_boot.img` (`v3–v4`) inspection, component unpack with SHA-256 metadata, component replacement, and page-aligned repack. |
-| **ImageForge** | `AVAILABLE` | Android Sparse chunk table inspection (`RAW`, `FILL`, `DONT_CARE`, `CRC32`), streaming sparse↔raw conversion, Brotli `.new.dat.br` decompression, and `transfer.list` (`v1–v4`) raw partition IMG reconstruction. |
+| **General Image Unpacker & Repacker** | `AVAILABLE` | Intelligent `.img` inspector & EXT2/3/4 unpacker/repacker (raw & sparse EXT4, `forgix_fs_metadata.json` preserving POSIX modes, UID/GID, symlinks, and `security.selinux` xattrs, self-verified repack), downsampled picture preview/dimensions (`PNG`, `JPEG`, `WEBP`, `GIF`, `BMP`), read-only `EROFS`/`F2FS`/`SquashFS` inspection, and **strict `boot.img` guard + 1-tap handoff to BootForge** (plus PayloadForge/PartitionForge/FirmwareForge/ArchiveForge routing). |
+| **BootForge** | `AVAILABLE` | `boot.img` / `init_boot.img` / `recovery.img` (`v0–v4`) & `vendor_boot.img` (`v3–v4`) inspection, component unpack with `boot_metadata.json` & SHA-256, component replacement, and folder/component page-aligned repack. Blocks non-boot images and routes cleanly. |
+| **ImageForge** | `AVAILABLE` | Android Sparse chunk table inspection (`RAW`, `FILL`, `DONT_CARE`, `CRC32`), streaming sparse↔raw conversion, Brotli `.new.dat.br` decompression, `transfer.list` (`v1–v4`) raw partition IMG reconstruction, and shortcut to General Image Unpacker. |
 | **PayloadForge** | `AVAILABLE` | CrAU OTA `payload.bin` protobuf manifest decoder, partition/op listing, selective & full extraction (`REPLACE`, `REPLACE_BZ`, `REPLACE_XZ`, `REPLACE_ZSTD`, `ZERO`, `DISCARD`) with SHA-256 verification. Delta ops honestly reported as unsupported. |
 | **PartitionForge** | `AVAILABLE` | Read-only `super.img` `LpMetadataGeometry` + `LpMetadataHeader` v10.x parsing (groups, partitions, extents) and streaming logical partition extraction (`LINEAR` / `ZERO` extents). |
 | **FirmwareForge** | `AVAILABLE` | Bounds-validated DTB (header, memreserve, nodes, properties, strings), DTBO table & entry validation, ELF32/ELF64 (PH, SH, `.shstrtab`, `.symtab`/`.dynsym`), MBN (ELF-wrapped & legacy v3–v7), and paginated hex viewer. |
@@ -32,11 +33,12 @@ All 9 modules are implemented and marked `AVAILABLE` in [ModuleRegistry.kt](core
 | **ROMWorkspace** | `AVAILABLE` | Create, rename, edit notes, unlink, import files, browse via integrated SAF File Manager, and export workspace JSON metadata. |
 
 ### Core Application Features
-- **Material 3 Theme Engine**: Dark obsidian + XNEON Orange default, Light/Dark/System, 5 accent palettes, Dynamic Color (API 31+), Compact/Comfortable density, reduced-motion toggle, live preview.
-- **SAF File Manager**: Browse, sort, filter, create folder, rename, non-destructive streaming copy/move with size check, delete confirmation, multi-select, hex/text preview.
-- **Unified Task Manager (`Activity`)**: Room-backed history, real byte-measured progress, exact duration, concurrency limit (1–4), cooperative cancellation, optional notifications.
-- **Global Search & In-App Help Center**: Search across modules, formats, recent files, workspaces, and settings; built-in troubleshooting FAQ & permissions guide.
-- **Settings (A–G)** persisted via Jetpack DataStore + **About FORGIX** screen with exact required credits & manual GitHub Releases update check.
+- **Material 3 Theme & Motion Engine**: Dark obsidian + XNEON Orange default, Light/Dark/System, 5 accent palettes, Dynamic Color (API 31+), Compact/Comfortable density, reduced-motion toggle, 180 ms anchor-color interpolation, GPU-composited press feedback, and `OnFrameMetricsAvailableListener` 60/90/120 Hz frame diagnostics in Help Center.
+- **SAF File Manager**: Browse, sort, filter, create folder, rename, non-destructive streaming copy/move with size check, delete confirmation, multi-select, picture/hex/text preview, and extracted-folder editing.
+- **Unified Task Manager (`Activity`)**: Room-backed history, real byte-measured progress, exact duration, concurrency limit (1–4), cooperative cancellation, optional notifications, and thread-safe temp staging.
+- **GitHub Issue Reporting**: Accessible from Settings, Settings → About, About FORGIX, and Help Center with editable template, optional sanitized diagnostic logs (`ForgixDiagnosticsLog`), and direct handoff to `https://github.com/XNEON-Technologies/FORGIX/issues/new`.
+- **Global Search & In-App Help Center**: Search across modules, formats, recent files, workspaces, and settings; built-in troubleshooting FAQ, permissions guide, and UI frame timing telemetry.
+- **Settings (A–G)** persisted via corruption-guarded Jetpack DataStore + **About FORGIX** screen with exact required credits & manual GitHub Releases update check.
 
 ---
 
@@ -53,7 +55,8 @@ All builds, unit tests, Android Lint, and R8 release checks run exclusively on G
 ## Known Limitations
 
 - Incremental OTA delta operations (`SOURCE_COPY`, `BSDIFF`, `BROTLI_BSDIFF`, `PUFFDIFF`, `ZUCCHINI`) and incremental `transfer.list` patch commands require base partition images from a device and are intentionally reported as unsupported.
-- `ArchiveForge` creates **ZIP** archives; creation of TAR/7Z/XZ formats is not included in `1.0.0-rc1`.
+- `ArchiveForge` creates **ZIP** archives; creation of TAR/7Z/XZ formats is not included in `1.0.3`.
+- EROFS, F2FS, and SquashFS partition images support read-only header inspection only; extraction/repack is implemented for EXT2/EXT3/EXT4 (with EXT4 packing).
 - Replacing payloads inside AVB-signed `boot.img` v4 invalidates the original cryptographic boot signature (re-signing is not bundled).
 - `super.img` in Android Sparse format must be converted to Raw IMG in ImageForge before opening in PartitionForge.
 - Static diagnostics in DroidDoctor do not guarantee flashing safety or device compatibility.

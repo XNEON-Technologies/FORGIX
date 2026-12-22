@@ -1,6 +1,6 @@
 # Architecture Overview
 
-XNEON FORGIX (`v1.0.0-rc1`) uses a clean 5-module Gradle architecture separating domain models, pure-JVM streaming engines, Material 3 design tokens, Android storage/task infrastructure, and Compose UI.
+XNEON FORGIX (`v1.0.3`) uses a clean 5-module Gradle architecture separating domain models, pure-JVM streaming engines, Material 3 design & motion tokens, Android storage/task infrastructure, and Compose UI inside one unified APK (`com.xneon.forgix`).
 
 ## Module Dependency Graph
 
@@ -16,7 +16,12 @@ XNEON FORGIX (`v1.0.0-rc1`) uses a clean 5-module Gradle architecture separating
 
 | Engine | Responsibility |
 | --- | --- |
-| `FormatDetector` | Bounded 8 KiB magic-byte & structural header detection |
+| `ForgixMotion` / `ForgixFrameDiagnostics` (`:core:designsystem`) | 180 ms anchor-color transitions, GPU-only press feedback, `AnimatedContent` swaps, and `OnFrameMetricsAvailableListener` 60/90/120 Hz pacing telemetry |
+| `SafFileRepository` / `ForgixDiagnosticsLog` (`:core:data`) | Recursive SAF tree walker (`collectTreeEntriesRecursively`), corruption-guarded DataStore, and 100-entry URI-sanitized log ring buffer |
+| `FormatDetector` | Bounded 8 KiB magic-byte & structural header detection (`BOOT`, `EXT2/3/4`, `EROFS`, `F2FS`, `SquashFS`, `CPIO`, `PNG`/`JPEG`/`WEBP`/`GIF`/`BMP`, etc.) |
+| `ExtImageEngine` | Streaming pure-Kotlin EXT2/3/4 inspector, unpacker (`forgix_fs_metadata.json`), and EXT4/sparse-EXT4 repacker preserving modes & SELinux xattrs |
+| `GeneralImageEngine` | Intelligent image dispatcher with strict `boot.img` guard & cross-module routing (`BootForge`, `PayloadForge`, `PartitionForge`, `FirmwareForge`, `ArchiveForge`) |
+| `ForgixBugReportBuilder` | Official GitHub New Issue composer (`XNEON-Technologies/FORGIX/issues/new`) with path/URI log sanitization |
 | `BinaryPreviewReader` | Paginated 1 KiB hex/ASCII slices and 16 KiB UTF-8 previews |
 | `Sha256Hasher` | Streaming 64 KiB SHA-256 digest with cooperative cancellation |
 | `ArchiveEngine` | Commons Compress + XZ + Brotli + `zstd-jni` streaming browser/extractor/ZIP creator with Zip-Slip & bomb guards |
