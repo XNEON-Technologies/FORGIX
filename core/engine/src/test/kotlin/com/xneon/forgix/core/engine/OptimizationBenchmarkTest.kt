@@ -72,10 +72,9 @@ class OptimizationBenchmarkTest {
         measureMetric("ImageForge.rawToSparse(32MiB)", size) {
             sparseOut.outputStream().use { out ->
                 val res = ImageForgeEngine.rawToSparse(
-                    rawStream = rawIn.inputStream(),
-                    rawSizeBytes = size,
-                    outputStream = out,
-                    outputName = sparseOut.name
+                    rawFile = rawIn,
+                    output = out,
+                    tempDir = dir
                 )
                 assertTrue(res.outputSizeBytes in 1L..size)
                 assertTrue(res.chunksProcessed > 0)
@@ -85,9 +84,8 @@ class OptimizationBenchmarkTest {
         measureMetric("ImageForge.sparseToRaw(32MiB)", size) {
             rawOut.outputStream().use { out ->
                 val res = ImageForgeEngine.sparseToRaw(
-                    sparseStream = sparseOut.inputStream(),
-                    outputStream = out,
-                    outputName = rawOut.name
+                    input = sparseOut.inputStream(),
+                    output = out
                 )
                 assertEquals(size, res.outputSizeBytes)
             }
@@ -181,6 +179,9 @@ class OptimizationBenchmarkTest {
                 relativePath = "app/mod_$idx.so",
                 type = ExtEntryType.REGULAR,
                 mode = 0b110_100_100,
+                uid = 0,
+                gid = 0,
+                selinuxContext = "u:object_r:system_file:s0",
                 sizeBytes = payload.size.toLong(),
                 openInput = { ByteArrayInputStream(payload) }
             )
@@ -196,7 +197,7 @@ class OptimizationBenchmarkTest {
                 sparseOutput = false,
                 tempDir = dir
             )
-            assertTrue(res.verifiedReadable)
+            assertTrue(res.verifiedOk)
         }
 
         measureMetric("ExtImage.unpack(12MiB,192files)", totalExtBytes) {
