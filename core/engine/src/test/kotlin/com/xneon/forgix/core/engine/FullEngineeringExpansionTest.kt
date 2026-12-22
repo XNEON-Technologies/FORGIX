@@ -315,7 +315,7 @@ class FullEngineeringExpansionTest {
             fun addBytes(name: String, data: ByteArray) {
                 zos.putArchiveEntry(ZipArchiveEntry(name))
                 zos.write(data)
-                zos.closeEntry()
+                zos.closeArchiveEntry()
             }
             addBytes("META-INF/com/google/android/updater-script", "ui_print(\"XNEON ROM\");\n".toByteArray())
             addBytes("boot.img", bootHdr)
