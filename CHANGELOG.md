@@ -2,6 +2,32 @@
 
 All notable changes to XNEON FORGIX are documented here.
 
+## [1.1.0] — Strict Complete Engineering Expansion
+
+### Added
+- **BootForge Expansion (`CpioRamdiskEngine`, `KernelAndAvbInspector`, `BootForgeEngine`)**:
+  - Full SVR4 CPIO (`070701` newc / `070702` crc) ramdisk browser, unpacker (`forgix_cpio_metadata.json` preserving POSIX modes, UID/GID, mtime, symlinks), and repacker with pure-Kotlin LZ4 Legacy (`0x184C2102`), LZ4 Framed, GZIP, XZ, BZIP2, ZSTD, and Raw CPIO codecs plus post-write `"TRAILER!!!"` verification.
+  - Linux kernel image inspector (ARM64 `Image`/`Image.gz`/`Image.lz4` `text_offset`, size, flags, `Linux version` banner, ARM32 `zImage`, appended DTB).
+  - AVB 2.0 footer (`AVBf`) & `AVB0` vbmeta header/descriptor parser (`PROPERTY`, `HASH`, `HASHTREE`, `CHAIN_PARTITION`) with honest signature-invalidation warnings.
+  - `vendor_boot v4` `vendor_ramdisk_table` fragment & `bootconfig` inspector + post-repack boot image header/alignment verifier.
+- **PartitionForge Dynamic `super.img` Repacker (`PartitionForgeEngine.repackSuper`)**:
+  - Replace logical partitions inside `super.img` respecting LibLP group `maximumSize` budgets and alignment, recalculate SHA-256 geometry/header/table checksums, output raw or sparse `super.img`, and self-verify with `inspectSuper`.
+- **PayloadForge (`SOURCE_COPY`, Manifest Diff & Reports)**:
+  - Extract `SOURCE_COPY` blocks using a user-supplied base partition image, compare two `payload.bin` manifests (`comparePayloads`), and export Markdown manifest/diff reports.
+- **FirmwareForge Expansion (`FirmwareDtbEditor`)**:
+  - Canonical FDT v17 binary-tree parser, property editor (`setStringProperty`, `setU32Property`, `removeProperty`), self-verifying DTB serializer, DTB comparator, and DTBO entry `.dtb` extraction.
+- **ArchiveForge Expansion**:
+  - Multi-format creation (`ZIP`, `TAR`, `TAR.GZ`, `TAR.XZ`, `TAR.BZ2`, `TAR.ZST`) plus honest encrypted/password-protected ZIP and 7Z detection.
+- **ROM Modification Studio & ROM Porting Compatibility Analyzer (`RomEngineeringEngine`, `VendorConfigEngine`, `RomPortingEngine`, `RomEngineeringScreen`)**:
+  - ROM ZIP inspection (`payload.bin`, `super.img`, `*.new.dat.br`, recovery ZIP, `build.prop`, `updater-script`, `metadata`), safe `build.prop` editing, non-destructive verified ROM ZIP rebuilding.
+  - Multi-dimensional Source vs Target Porting Compatibility Analyzer (codename, SoC, ABI, Android/SDK/VNDK, kernel, boot header, partitions, DTB/DTBO, fstab encryption, init/ueventd/SELinux, VINTF HALs, `.ko` modules, subsystems) with explicit non-guarantee disclaimer and Markdown report export.
+- **DroidDoctor, DroidTerminal & Task UX**:
+  - DroidDoctor directory diagnostics, duplicate ZIP path / symlink / long path / `build.prop` / AVB checks, structured Location/Evidence/Suggestion findings.
+  - DroidTerminal `man`, `boot`, `dtb`, `elf`, `prop`, `cat`, `head`, `grep`, and `cmp` commands; Task ETA display; low-storage preflight helper; honest operation-level `CapabilityState` (`Available`, `Inspect Only`, `Partial`, `Planned`).
+
+### Verified
+- Added `FullEngineeringExpansionTest` covering CPIO multi-compression round-trip, Kernel/AVB/v4-table parsing, `super.img` repack + group-quota guard, DTB edit/rebuild/diff, `SOURCE_COPY` payload extract + diff, TAR.* creation, ROM ZIP rebuild, Porting Analyzer, DroidDoctor, and DroidTerminal.
+
 ## [1.0.3] — Complete Engineering Capabilities, General Image Unpacker, Bug-Fix Hardening & Fluid Motion
 
 ### Added

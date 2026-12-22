@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Search
@@ -67,6 +68,7 @@ private sealed interface ToolListItem {
 fun ToolsScreen(
     onOpenModule: (ModuleId) -> Unit,
     onOpenGeneralImage: () -> Unit = {},
+    onOpenRomEngineering: () -> Unit = {},
     onOpenFormatsReference: () -> Unit,
     onOpenFilePicker: () -> Unit,
     onOpenSearch: () -> Unit
@@ -140,6 +142,37 @@ fun ToolsScreen(
                             Text("General Image Unpacker & Repacker", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "EXT2/3/4 raw & sparse images with SELinux/POSIX manifest + automatic boot.img → BootForge guard",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                ForgixCard(onClick = onOpenRomEngineering) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CompareArrows,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("ROM Modifier & Porting Analyzer", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Inspect ROM ZIPs, modify build.prop/entries, rebuild ZIPs, and compare Source vs Target VINTF/fstab/SoC",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

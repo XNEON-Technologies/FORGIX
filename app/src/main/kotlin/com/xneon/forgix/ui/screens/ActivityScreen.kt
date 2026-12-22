@@ -187,8 +187,16 @@ fun ActivityScreen(
                             ForgixAnimatedProgressBar(progressFraction = progress)
                             Spacer(modifier = Modifier.height(4.dp))
                             if (progress != null) {
+                                val elapsedMs = (System.currentTimeMillis() - task.startedAtMillis).coerceAtLeast(0L)
+                                val etaText = if (elapsedMs >= 1500L && task.bytesProcessed > 0L && (task.totalBytes ?: 0L) > task.bytesProcessed) {
+                                    val remBytes = (task.totalBytes ?: 0L) - task.bytesProcessed
+                                    val etaSec = ((elapsedMs.toDouble() / task.bytesProcessed.toDouble()) * remBytes / 1000.0).toLong().coerceAtLeast(1L)
+                                    val m = etaSec / 60L
+                                    val s = etaSec % 60L
+                                    if (m > 0L) " • ETA ~${m}m ${s}s" else " • ETA ~${s}s"
+                                } else ""
                                 Text(
-                                    "${(progress * 100f).roundToInt()}% • ${Formatters.formatBytes(task.bytesProcessed)} / ${Formatters.formatBytes(task.totalBytes ?: 0L)}",
+                                    "${(progress * 100f).roundToInt()}% • ${Formatters.formatBytes(task.bytesProcessed)} / ${Formatters.formatBytes(task.totalBytes ?: 0L)}$etaText",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

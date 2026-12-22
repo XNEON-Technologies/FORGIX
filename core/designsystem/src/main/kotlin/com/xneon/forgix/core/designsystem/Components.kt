@@ -201,6 +201,7 @@ fun ModuleAvailabilityPill(availability: ModuleAvailability, modifier: Modifier 
     val (fg, bg) = when (availability) {
         ModuleAvailability.AVAILABLE -> sem.success to sem.successContainer
         ModuleAvailability.INSPECT_ONLY -> sem.info to sem.infoContainer
+        ModuleAvailability.PARTIAL -> sem.warning to sem.warningContainer
         ModuleAvailability.PLANNED -> sem.warning to sem.warningContainer
     }
     ForgixStatusPill(label = availability.label, foreground = fg, background = bg, modifier = modifier)

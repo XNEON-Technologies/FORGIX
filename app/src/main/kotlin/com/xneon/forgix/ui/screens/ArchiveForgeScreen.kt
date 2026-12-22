@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -110,6 +113,7 @@ fun ArchiveForgeScreen(
     var createWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var zipOutputName by remember { mutableStateOf("archive.zip") }
     var zipCompressionLevel by remember { mutableIntStateOf(6) }
+    var createFormat by remember { mutableStateOf(ArchiveFormat.ZIP) }
 
     DisposableEffect(Unit) {
         onDispose { stagedFile?.delete() }
@@ -235,17 +239,27 @@ fun ArchiveForgeScreen(
         container.fileRepository.persistTreePermission(treeUri)
         val rootDocUri = container.fileRepository.treeRootDocumentUri(treeUri)
         val destLabel = container.fileRepository.describeTreeLabel(treeUri)
-        val chosenName = zipOutputName.trim().let {
-            if (it.isBlank()) "archive.zip"
-            else if (it.lowercase().endsWith(".zip")) it else "$it.zip"
+        val chosenExt = when (createFormat) {
+            ArchiveFormat.ZIP -> ".zip"
+            ArchiveFormat.TAR -> ".tar"
+            ArchiveFormat.TAR_GZ -> ".tar.gz"
+            ArchiveFormat.TAR_XZ -> ".tar.xz"
+            ArchiveFormat.TAR_BZ2 -> ".tar.bz2"
+            ArchiveFormat.TAR_ZST -> ".tar.zst"
+            else -> ".zip"
         }
+        val chosenName = zipOutputName.trim().let {
+            if (it.isBlank()) "archive$chosenExt"
+            else if (it.lowercase().endsWith(chosenExt)) it else "${it.substringBeforeLast('.')}$chosenExt"
+        }
+        val targetFmt = createFormat
         val sourcesSnapshot = createSources.toList()
         val labelSnapshot = createSourceLabel
         val level = zipCompressionLevel
         createSources = emptyList()
 
         container.taskManager.submit(
-            name = "Create ZIP Archive",
+            name = "Create ${targetFmt.displayName}",
             inputLabel = labelSnapshot.ifBlank { "${sourcesSnapshot.size} file(s)" },
             outputLocation = "$destLabel / $chosenName",
             totalBytes = null
@@ -254,19 +268,25 @@ fun ArchiveForgeScreen(
                 treeRootUri = treeUri,
                 parentDocUri = rootDocUri,
                 desiredName = chosenName,
-                mimeType = "application/zip"
+                mimeType = "application/octet-stream"
             )
+            val sizesMap = sourcesSnapshot.associate { (relPath, uri) ->
+                relPath to container.fileRepository.queryBasicMeta(uri).second
+            }
             val sourcePairs = sourcesSnapshot.map { (relPath, uri) ->
                 relPath to { container.fileRepository.openInputStream(uri) }
             }
-            val totalExpected = sourcesSnapshot.sumOf { container.fileRepository.queryBasicMeta(it.second).second }
+            val totalExpected = sizesMap.values.filter { it > 0L }.sum()
             val result = try {
                 container.fileRepository.openOutputStream(outUri).use { out ->
-                    ArchiveEngine.createZip(
+                    ArchiveEngine.createArchive(
                         outputName = actualName,
+                        format = targetFmt,
                         outputStream = out,
                         compressionLevel = level,
                         sources = sourcePairs,
+                        knownSizes = sizesMap,
+                        tempDir = container.systemInfo.tempWorkspaceDir(),
                         onProgress = { processed, _ ->
                             ctx.reportProgress(processed, totalExpected.takeIf { it > 0L })
                         }
@@ -278,7 +298,7 @@ fun ArchiveForgeScreen(
             }
             "Created ${result.outputName} (${Formatters.formatBytes(result.outputSizeBytes)}) SHA-256: ${result.sha256.take(12)}…"
         }
-        Toast.makeText(context, "ZIP creation queued in Activity.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Archive creation queued in Activity.", Toast.LENGTH_SHORT).show()
         onOpenActivity()
     }
 
@@ -570,7 +590,7 @@ fun ArchiveForgeScreen(
     if (showCreateZipDialog) {
         AlertDialog(
             onDismissRequest = { showCreateZipDialog = false },
-            title = { Text("Create ZIP (${createSources.size} file(s))") },
+            title = { Text("Create Archive (${createSources.size} file(s))") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (createSourceLabel.isNotBlank()) {
@@ -583,10 +603,30 @@ fun ArchiveForgeScreen(
                     OutlinedTextField(
                         value = zipOutputName,
                         onValueChange = { zipOutputName = it },
-                        label = { Text("Output ZIP name") },
+                        label = { Text("Output archive name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text("Archive Format (Real Creation)", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            ArchiveFormat.ZIP,
+                            ArchiveFormat.TAR,
+                            ArchiveFormat.TAR_GZ,
+                            ArchiveFormat.TAR_XZ,
+                            ArchiveFormat.TAR_BZ2,
+                            ArchiveFormat.TAR_ZST
+                        ).forEach { fmt ->
+                            FilterChip(
+                                selected = createFormat == fmt,
+                                onClick = { createFormat = fmt },
+                                label = { Text(fmt.displayName) }
+                            )
+                        }
+                    }
                     Text("Compression Level: $zipCompressionLevel (0=Store, 9=Max)", style = MaterialTheme.typography.bodySmall)
                     Slider(
                         value = zipCompressionLevel.toFloat(),

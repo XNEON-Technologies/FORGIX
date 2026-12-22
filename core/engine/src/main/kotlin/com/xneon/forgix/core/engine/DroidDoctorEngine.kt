@@ -36,8 +36,15 @@ object DroidDoctorEngine {
         var foundUpdaterScript = false
         var foundBootImg = false
         var inspectedBootHeader = false
+        var inspectedPayloadHdr = false
+        var foundVbmeta = false
         var suspiciousCount = 0
+        var duplicateCount = 0
+        var symlinkCount = 0
         var totalEntries = 0
+        val sampleDuplicates = mutableListOf<String>()
+        val sampleSymlinks = mutableListOf<String>()
+        val propsSummary = linkedMapOf<String, String>()
 
         val digest = MessageDigest.getInstance("SHA-256")
         var bytesRead = 0L
@@ -75,13 +82,51 @@ object DroidDoctorEngine {
                         }
                         val path = safeResult.getOrThrow()
                         val lower = path.lowercase(Locale.US)
-                        entryNames += lower
+                        if (!entryNames.add(lower)) {
+                            duplicateCount++
+                            if (sampleDuplicates.size < 5) sampleDuplicates += path
+                        }
+                        if (entry.isUnixSymlink) {
+                            symlinkCount++
+                            if (sampleSymlinks.size < 5) sampleSymlinks += path
+                        }
+                        if (path.length > 240) {
+                            findings += DiagnosticFinding(
+                                severity = DiagnosticSeverity.WARNING,
+                                code = "LONG_PATH",
+                                title = "Unusually long entry path (${path.length} chars)",
+                                detail = "May trigger filesystem path limits during extraction on Android.",
+                                location = path
+                            )
+                        }
 
                         when {
-                            lower.endsWith("payload.bin") -> foundPayloadBin = true
+                            lower.endsWith("payload.bin") -> {
+                                foundPayloadBin = true
+                                if (!inspectedPayloadHdr) {
+                                    inspectedPayloadHdr = true
+                                    val hdr = readBounded(zis, 32)
+                                    if (!ByteReader.matchesAscii(hdr, 0, "CrAU")) {
+                                        findings += DiagnosticFinding(
+                                            severity = DiagnosticSeverity.ERROR,
+                                            code = "BAD_PAYLOAD_MAGIC",
+                                            title = "payload.bin header invalid",
+                                            detail = "Expected CrAU signature at offset 0.",
+                                            location = path,
+                                            evidence = ByteReader.toHex(hdr, 0, minOf(8, hdr.size)),
+                                            suggestion = "Re-download or verify the OTA package before inspecting in PayloadForge."
+                                        )
+                                    }
+                                }
+                            }
                             lower.endsWith("super.img") -> foundSuperImg = true
                             lower.endsWith(".new.dat.br") -> foundDatBr = true
                             lower.endsWith(".transfer.list") -> foundTransferList = true
+                            lower.endsWith("vbmeta.img") || lower.endsWith("vbmeta_system.img") -> foundVbmeta = true
+                            lower.endsWith("build.prop") -> {
+                                val propTxt = readBounded(zis, 64 * 1024).toString(Charsets.UTF_8)
+                                propsSummary.putAll(VendorConfigEngine.parseBuildProp(propTxt))
+                            }
                             lower.endsWith("meta-inf/com/google/android/updater-script") -> foundUpdaterScript = true
                             lower.endsWith("meta-inf/com/android/metadata") -> {
                                 val text = readBounded(zis, 16 * 1024).toString(Charsets.UTF_8)
@@ -192,6 +237,48 @@ object DroidDoctorEngine {
                 "Keys parsed: ${androidMeta.keys.joinToString(", ")}."
             )
         }
+        if (duplicateCount > 0) {
+            findings += DiagnosticFinding(
+                severity = DiagnosticSeverity.WARNING,
+                code = "DUPLICATE_ENTRIES",
+                title = "$duplicateCount duplicate ZIP path(s) found",
+                detail = "Duplicate ZIP entry paths can cause ambiguous overwrites during recovery/ZIP unpacking.",
+                location = sampleDuplicates.joinToString(", "),
+                suggestion = "Inspect entries in ArchiveForge or rebuild clean ZIP via ROM Modifier."
+            )
+        }
+        if (symlinkCount > 0) {
+            findings += DiagnosticFinding(
+                severity = DiagnosticSeverity.WARNING,
+                code = "ZIP_SYMLINKS",
+                title = "$symlinkCount symlink entry(ies) inside ZIP",
+                detail = "ArchiveForge skips ZIP symlinks during extraction for scoped-storage security.",
+                location = sampleSymlinks.joinToString(", ")
+            )
+        }
+        if (foundVbmeta) {
+            findings += DiagnosticFinding(
+                severity = DiagnosticSeverity.INFO,
+                code = "AVB_PRESENT",
+                title = "AVB vbmeta image present",
+                detail = "Package contains vbmeta descriptor partition(s); modifications without re-signing break verified boot unless disabled.",
+                suggestion = "Inspect vbmeta descriptors in BootForge."
+            )
+        }
+        if (propsSummary.isNotEmpty()) {
+            val ver = propsSummary["ro.build.version.release"] ?: propsSummary["ro.system.build.version.release"] ?: "?"
+            val sdk = propsSummary["ro.build.version.sdk"] ?: propsSummary["ro.system.build.version.sdk"] ?: "?"
+            val dev = propsSummary["ro.product.device"] ?: propsSummary["ro.product.vendor.device"] ?: "?"
+            val abi = propsSummary["ro.product.cpu.abilist"] ?: "?"
+            findings += DiagnosticFinding(
+                severity = DiagnosticSeverity.INFO,
+                code = "BUILD_PROP_FOUND",
+                title = "Build properties parsed",
+                detail = "Android $ver (SDK $sdk) • Device: $dev • ABI: $abi",
+                location = "build.prop",
+                evidence = propsSummary["ro.build.fingerprint"]
+            )
+        }
         if (suspiciousCount == 0 && totalEntries > 0) {
             findings += DiagnosticFinding(
                 DiagnosticSeverity.INFO,
@@ -239,9 +326,75 @@ object DroidDoctorEngine {
         appendLine("## Findings")
         report.findings.forEach { f ->
             appendLine("- **[${f.severity.label.uppercase(Locale.US)}]** `${f.code}` — **${f.title}**: ${f.detail}")
+            f.location?.let { appendLine("  - Location: `$it`") }
+            f.evidence?.let { appendLine("  - Evidence: `$it`") }
+            f.suggestion?.let { appendLine("  - Next step: $it") }
         }
         appendLine()
         appendLine("_Generated by XNEON FORGIX (XNEON Technologies). Static diagnostics do not guarantee flashing safety._")
+    }
+
+    /**
+     * Runs diagnostics across an extracted ROM directory collected from SAF without loading payloads into RAM.
+     */
+    suspend fun diagnoseRomDirectory(
+        folderLabel: String,
+        relativePaths: List<String>,
+        sampleBootHeaders: List<Pair<String, ByteArray>> = emptyList(),
+        buildPropText: String? = null
+    ): DiagnosticReport {
+        val findings = mutableListOf<DiagnosticFinding>()
+        val lowerPaths = relativePaths.map { it.lowercase(Locale.US) }
+        val hasPayload = lowerPaths.any { it.endsWith("payload.bin") }
+        val hasSuper = lowerPaths.any { it.endsWith("super.img") }
+        val hasDatBr = lowerPaths.any { it.endsWith(".new.dat.br") }
+        val hasTransfer = lowerPaths.any { it.endsWith(".transfer.list") }
+        val hasBoot = lowerPaths.any { it.substringAfterLast('/') == "boot.img" }
+
+        sampleBootHeaders.forEach { (path, hdr) ->
+            val p = BootForgeEngine.analyzeHeader(hdr, Long.MAX_VALUE, path, checkPayloadBounds = false)
+            findings += if (p.valid) {
+                DiagnosticFinding(DiagnosticSeverity.INFO, "BOOT_HEADER_OK", "Boot image verified", "${p.variant}, page ${p.pageSize}B", location = path)
+            } else {
+                DiagnosticFinding(DiagnosticSeverity.ERROR, "BOOT_HEADER_BAD", "Invalid boot header", p.warnings.joinToString(" "), location = path)
+            }
+        }
+        if (hasDatBr && !hasTransfer) {
+            findings += DiagnosticFinding(DiagnosticSeverity.WARNING, "MISSING_TRANSFER_LIST", ".new.dat.br missing .transfer.list", "Reconstructing partition IMG requires matching *.transfer.list.", suggestion = "Supply both *.new.dat.br and *.transfer.list in ImageForge.")
+        }
+        buildPropText?.let { txt ->
+            val m = VendorConfigEngine.parseBuildProp(txt)
+            findings += DiagnosticFinding(
+                DiagnosticSeverity.INFO, "BUILD_PROP_FOUND", "Build properties parsed",
+                "Device=${m["ro.product.device"] ?: "?"} SDK=${m["ro.build.version.sdk"] ?: "?"} ABI=${m["ro.product.cpu.abilist"] ?: "?"}",
+                location = "build.prop"
+            )
+        }
+        if (!hasBoot && !hasPayload && relativePaths.isNotEmpty()) {
+            findings += DiagnosticFinding(DiagnosticSeverity.WARNING, "NO_BOOT_IMG", "No boot.img detected in folder", "Verify kernel/boot image location if building a complete ROM.")
+        }
+        findings += DiagnosticFinding(
+            DiagnosticSeverity.UNSUPPORTED, "STATIC_ONLY_LIMIT",
+            "Runtime compatibility & flashing safety NOT verified",
+            "Folder-level checks inspect static headers and structure only; never assume safety without device verification."
+        )
+        val layout = when {
+            hasPayload -> "Extracted A/B OTA Folder"
+            hasSuper -> "Extracted Dynamic Super Folder"
+            hasDatBr -> "Extracted Block-OTA Folder"
+            relativePaths.any { it.contains("build.prop", ignoreCase = true) } -> "Extracted System / Partition Tree"
+            else -> "Directory (${relativePaths.size} entries)"
+        }
+        return DiagnosticReport(
+            fileName = folderLabel,
+            fileSizeBytes = 0L,
+            sha256 = "N/A (directory tree)",
+            detectedLayout = layout,
+            entryCount = relativePaths.size,
+            androidMetadata = emptyMap(),
+            findings = findings,
+            generatedAtMillis = System.currentTimeMillis()
+        )
     }
 
     private fun readBounded(stream: InputStream, maxBytes: Int): ByteArray {

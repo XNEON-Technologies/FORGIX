@@ -20,6 +20,14 @@ enum class ModuleId(val routeKey: String) {
 enum class ModuleAvailability(val label: String) {
     AVAILABLE("Available"),
     INSPECT_ONLY("Inspect Only"),
+    PARTIAL("Partial"),
+    PLANNED("Planned")
+}
+
+enum class CapabilityState(val label: String) {
+    AVAILABLE("Available"),
+    INSPECT_ONLY("Inspect Only"),
+    PARTIAL("Partial"),
     PLANNED("Planned")
 }
 
@@ -27,7 +35,9 @@ data class CapabilityItem(
     val title: String,
     val description: String,
     val implemented: Boolean,
-    val targetPhase: String
+    val targetPhase: String,
+    val state: CapabilityState = if (implemented) CapabilityState.AVAILABLE else CapabilityState.PLANNED,
+    val limitationNote: String? = null
 )
 
 data class EngineeringModuleDescriptor(

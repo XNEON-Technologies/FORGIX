@@ -79,6 +79,7 @@ object PayloadForgeEngine {
         payloadFile: File,
         partitionName: String,
         outputFile: File,
+        sourcePartitionFile: File? = null,
         onProgress: suspend (bytesWritten: Long, totalExpectedBytes: Long) -> Unit = { _, _ -> }
     ): PayloadExtractResult {
         val report = inspectPayload(payloadFile)
@@ -90,7 +91,13 @@ object PayloadForgeEngine {
         var skippedUnsupported = 0
 
         if (!part.fullySupportedForExtract) {
-            warnings += "Partition contains unsupported delta operation(s): ${part.unsupportedOpsSummary}. Resulting image may be incomplete."
+            val hasOnlySourceCopyGap = part.operations.any { !it.type.supportedForExtract } &&
+                part.operations.all { it.type.supportedForExtract || it.type == PayloadOpType.SOURCE_COPY }
+            if (hasOnlySourceCopyGap && sourcePartitionFile != null) {
+                warnings += "Reconstructing ${part.name} using supplied base partition (${sourcePartitionFile.name}) for SOURCE_COPY blocks."
+            } else {
+                warnings += "Partition contains incremental op(s): ${part.unsupportedOpsSummary}. Resulting image will be incomplete without matching base partition / native delta decoders."
+            }
         }
 
         val outParent = outputFile.parentFile
@@ -99,19 +106,58 @@ object PayloadForgeEngine {
         var maxEndWritten = 0L
         val zeroBuf = ByteArray(64 * 1024)
 
-        RandomAccessFile(payloadFile, "r").use { srcRaf ->
-            RandomAccessFile(outputFile, "rw").use { dstRaf ->
-                dstRaf.setLength(0L)
-                if (part.sizeBytes > 0L) dstRaf.setLength(part.sizeBytes)
+        val srcBaseRaf = sourcePartitionFile?.let { RandomAccessFile(it, "r") }
+        try {
+            RandomAccessFile(payloadFile, "r").use { srcRaf ->
+                RandomAccessFile(outputFile, "rw").use { dstRaf ->
+                    dstRaf.setLength(0L)
+                    if (part.sizeBytes > 0L) dstRaf.setLength(part.sizeBytes)
 
-                for (op in part.operations) {
-                    currentCoroutineContext().ensureActive()
-                    if (!op.type.supportedForExtract) {
-                        skippedUnsupported++
-                        continue
-                    }
+                    for (op in part.operations) {
+                        currentCoroutineContext().ensureActive()
+                        if (op.type == PayloadOpType.SOURCE_COPY) {
+                            if (srcBaseRaf == null) {
+                                skippedUnsupported++
+                                continue
+                            }
+                            val copyBuf = ByteArray(blockSize.toInt())
+                            val srcQueue = ArrayDeque<Pair<Long, Long>>()
+                            op.srcExtents.forEach { srcQueue.addLast(it.startBlock to it.numBlocks) }
+                            var curSrcBlk = -1L
+                            var curSrcRem = 0L
+                            for (dstExt in op.dstExtents) {
+                                currentCoroutineContext().ensureActive()
+                                dstRaf.seek(dstExt.startBlock * blockSize)
+                                var dstRem = dstExt.numBlocks
+                                while (dstRem > 0L) {
+                                    if (curSrcRem <= 0L) {
+                                        if (srcQueue.isEmpty()) throw IOException("SOURCE_COPY source extents exhausted before destination.")
+                                        val next = srcQueue.removeFirst()
+                                        curSrcBlk = next.first
+                                        curSrcRem = next.second
+                                    }
+                                    val srcByteOff = curSrcBlk * blockSize
+                                    if (srcByteOff + blockSize > srcBaseRaf.length()) {
+                                        throw IOException("SOURCE_COPY offset $srcByteOff exceeds supplied source partition size.")
+                                    }
+                                    srcBaseRaf.seek(srcByteOff)
+                                    srcBaseRaf.readFully(copyBuf)
+                                    dstRaf.write(copyBuf)
+                                    curSrcBlk++
+                                    curSrcRem--
+                                    dstRem--
+                                }
+                                maxEndWritten = maxOf(maxEndWritten, (dstExt.startBlock + dstExt.numBlocks) * blockSize)
+                                onProgress(maxEndWritten, part.sizeBytes.coerceAtLeast(1L))
+                            }
+                            continue
+                        }
+                        if (!op.type.supportedForExtract) {
+                            skippedUnsupported++
+                            continue
+                        }
 
-                    when (op.type) {
+                        when (op.type) {
                         PayloadOpType.ZERO, PayloadOpType.DISCARD -> {
                             for (ext in op.dstExtents) {
                                 currentCoroutineContext().ensureActive()
@@ -169,6 +215,9 @@ object PayloadForgeEngine {
                     }
                 }
             }
+        }
+        } finally {
+            srcBaseRaf?.close()
         }
 
         val finalSize = if (part.sizeBytes > 0L) part.sizeBytes else maxEndWritten
@@ -260,6 +309,8 @@ object PayloadForgeEngine {
     private fun parsePartitionUpdate(data: ByteArray): PayloadPartitionInfo {
         val r = ProtoReader(data)
         var name = ""
+        var oldSize: Long? = null
+        var oldHashHex: String? = null
         var newSize = 0L
         var newHashHex: String? = null
         val ops = mutableListOf<PayloadOperationInfo>()
@@ -270,6 +321,11 @@ object PayloadForgeEngine {
             val wire = (tag and 7L).toInt()
             when (field) {
                 1 -> name = r.readString()
+                6 -> {
+                    val info = parsePartitionInfo(r.readBytes())
+                    oldSize = info.first
+                    oldHashHex = info.second
+                }
                 7 -> {
                     val info = parsePartitionInfo(r.readBytes())
                     newSize = info.first
@@ -281,13 +337,17 @@ object PayloadForgeEngine {
         }
 
         val unsupported = ops.filter { !it.type.supportedForExtract }.map { it.type.label }.distinct()
+        val hasSourceCopy = ops.any { it.type == PayloadOpType.SOURCE_COPY }
         return PayloadPartitionInfo(
             name = name.ifBlank { "<unnamed>" },
             sizeBytes = newSize,
             expectedSha256Hex = newHashHex,
             operations = ops,
             fullySupportedForExtract = unsupported.isEmpty(),
-            unsupportedOpsSummary = unsupported.takeIf { it.isNotEmpty() }?.joinToString(", ")
+            unsupportedOpsSummary = unsupported.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            oldSizeBytes = oldSize,
+            oldSha256Hex = oldHashHex,
+            supportsWithSourceCopy = hasSourceCopy && ops.all { it.type.supportedForExtract || it.type == PayloadOpType.SOURCE_COPY }
         )
     }
 
@@ -313,6 +373,7 @@ object PayloadForgeEngine {
         var typeCode = -1
         var dataOffset = 0L
         var dataLength = 0L
+        val srcExtents = mutableListOf<PayloadExtent>()
         val dstExtents = mutableListOf<PayloadExtent>()
         while (!r.isDone()) {
             val tag = r.readVarint()
@@ -322,11 +383,54 @@ object PayloadForgeEngine {
                 1 -> typeCode = r.readVarint().toInt()
                 2 -> dataOffset = r.readVarint()
                 3 -> dataLength = r.readVarint()
+                4 -> srcExtents += parseExtent(r.readBytes())
                 6 -> dstExtents += parseExtent(r.readBytes())
                 else -> r.skip(wire)
             }
         }
-        return PayloadOperationInfo(PayloadOpType.fromCode(typeCode), dataOffset, dataLength, dstExtents)
+        return PayloadOperationInfo(PayloadOpType.fromCode(typeCode), dataOffset, dataLength, dstExtents, srcExtents)
+    }
+
+    fun comparePayloads(
+        sourceName: String,
+        source: PayloadManifestReport,
+        targetName: String,
+        target: PayloadManifestReport
+    ): String = buildString {
+        appendLine("# PayloadForge Manifest Comparison")
+        appendLine("- **Source**: $sourceName (v${source.fileFormatVersion}, minor=${source.minorVersion}, maxTimestamp=${source.maxTimestamp})")
+        appendLine("- **Target**: $targetName (v${target.fileFormatVersion}, minor=${target.minorVersion}, maxTimestamp=${target.maxTimestamp})")
+        appendLine()
+        val srcByName = source.partitions.associateBy { it.name }
+        val dstByName = target.partitions.associateBy { it.name }
+        val allNames = (srcByName.keys + dstByName.keys).distinct().sorted()
+        for (name in allNames) {
+            val a = srcByName[name]
+            val b = dstByName[name]
+            when {
+                a == null && b != null -> appendLine("- **ADDED** `$name` (${Formatters.formatBytes(b.sizeBytes)}, ${b.operations.size} ops)")
+                a != null && b == null -> appendLine("- **REMOVED** `$name` (was ${Formatters.formatBytes(a.sizeBytes)})")
+                a != null && b != null -> {
+                    val delta = b.sizeBytes - a.sizeBytes
+                    val deltaSign = if (delta >= 0) "+" else ""
+                    val hashChanged = a.expectedSha256Hex != b.expectedSha256Hex
+                    val status = if (hashChanged) "CHANGED" else "UNCHANGED"
+                    appendLine("- **$status** `$name`: ${Formatters.formatBytes(a.sizeBytes)} -> ${Formatters.formatBytes(b.sizeBytes)} (${deltaSign}${delta} B)")
+                }
+            }
+        }
+    }
+
+    fun formatManifestReport(fileName: String, report: PayloadManifestReport): String = buildString {
+        appendLine("# PayloadForge Manifest Report — $fileName")
+        appendLine("- Format Version: v${report.fileFormatVersion}, Minor: ${report.minorVersion}, Block Size: ${report.blockSize} B")
+        appendLine("- Dynamic Groups: ${report.dynamicGroups.joinToString(", ").ifBlank { "none" }}")
+        appendLine("- Partitions: ${report.partitions.size}")
+        appendLine()
+        report.partitions.forEach { p ->
+            val opsSummary = p.operations.groupingBy { it.type.label }.eachCount().entries.joinToString(", ") { "${it.key}x${it.value}" }
+            appendLine("- `${p.name}`: ${Formatters.formatBytes(p.sizeBytes)} | sha256=${p.expectedSha256Hex?.take(16) ?: "n/a"} | ops=[$opsSummary]")
+        }
     }
 
     private fun parseExtent(data: ByteArray): PayloadExtent {

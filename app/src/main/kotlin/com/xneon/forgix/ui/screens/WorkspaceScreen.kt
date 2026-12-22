@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileDownload
@@ -66,7 +67,8 @@ fun WorkspaceScreen(
     lastWorkspaceId: String?,
     storageSnapshot: StorageSnapshot,
     onOpenWorkspaceFiles: (WorkspaceRecord) -> Unit,
-    onOpenFileManager: () -> Unit
+    onOpenFileManager: () -> Unit,
+    onOpenRomEngineering: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -186,6 +188,13 @@ fun WorkspaceScreen(
                         label = "File Manager",
                         icon = Icons.Outlined.FolderOpen,
                         onClick = onOpenFileManager
+                    )
+                ),
+                secondaryActions = listOf(
+                    ForgixModuleAction(
+                        label = "ROM Modifier & Porting",
+                        icon = Icons.Outlined.CompareArrows,
+                        onClick = onOpenRomEngineering
                     )
                 ),
                 capabilityNote = "Scoped-storage SAF folders • Removing a project never deletes files on disk"

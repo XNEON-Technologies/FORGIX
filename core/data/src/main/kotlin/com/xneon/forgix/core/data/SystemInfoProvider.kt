@@ -62,6 +62,11 @@ class SystemInfoProvider(private val context: Context) {
         return File(context.cacheDir, "forgix_temp").apply { mkdirs() }
     }
 
+    fun hasEnoughStorage(requiredBytes: Long, safetyMarginBytes: Long = 16L * 1024L * 1024L): Boolean {
+        val avail = runCatching { StatFs(Environment.getDataDirectory().path).availableBytes }.getOrDefault(0L)
+        return avail >= requiredBytes.coerceAtLeast(0L) + safetyMarginBytes
+    }
+
     fun collectStorageSnapshot(persistedTreeGrants: Int): StorageSnapshot {
         val statFs = StatFs(Environment.getDataDirectory().path)
         val tempDir = tempWorkspaceDir()

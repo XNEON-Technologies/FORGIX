@@ -18,18 +18,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,23 +80,79 @@ fun PartitionForgeScreen(
     var loadNonce by remember { mutableIntStateOf(0) }
     var pendingIntent by remember { mutableStateOf(PartitionFileIntent.INSPECT) }
     var fileName by remember { mutableStateOf("super.img") }
-    var stagedFile by remember { mutableStateOf<File?>(null) }
     var report by remember { mutableStateOf<SuperImageReport?>(null) }
     var wrongFormatHint by remember { mutableStateOf<FormatDetectionResult?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingPartitions by remember { mutableStateOf<List<String>>(emptyList()) }
-
-    DisposableEffect(Unit) {
-        onDispose { stagedFile?.delete() }
-    }
+    val replacements = remember { mutableStateMapOf<String, Pair<String, Uri>>() }
+    var pendingReplaceTarget by remember { mutableStateOf<String?>(null) }
+    var sparseRepackOutput by remember { mutableStateOf(false) }
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             container.fileRepository.persistDocumentPermission(uri)
+            replacements.clear()
             activeUri = uri.toString()
             loadNonce++
         }
+    }
+
+    val replacePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pName = pendingReplaceTarget ?: return@rememberLauncherForActivityResult
+        pendingReplaceTarget = null
+        if (uri != null) {
+            container.fileRepository.persistDocumentPermission(uri)
+            val (rName, _) = container.fileRepository.queryBasicMeta(uri)
+            replacements[pName] = rName to uri
+        }
+    }
+
+    val repackDestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        val srcStr = activeUri ?: return@rememberLauncherForActivityResult
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistTreePermission(treeUri)
+        val rootDoc = container.fileRepository.treeRootDocumentUri(treeUri)
+        val destLabel = container.fileRepository.describeTreeLabel(treeUri)
+        val repsSnapshot = replacements.toMap()
+        val sparseFlag = sparseRepackOutput
+        val baseName = fileName.substringBeforeLast('.').ifBlank { "super" }
+
+        container.taskManager.submit(
+            name = "Repack ${baseName}_repacked.img",
+            inputLabel = fileName,
+            outputLocation = destLabel,
+            totalBytes = report?.partitions?.sumOf { it.sizeBytes }
+        ) { ctx ->
+            val tempDir = container.systemInfo.tempWorkspaceDir()
+            val srcTemp = container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), tempDir, "super_src_")
+            val stagedReps = mutableMapOf<String, File>()
+            val tmpOut = File.createTempFile("super_out_", ".img", tempDir)
+            try {
+                for ((pName, pair) in repsSnapshot) {
+                    stagedReps[pName] = container.fileRepository.stageUriToTempFile(pair.second, tempDir, "lp_rep_")
+                }
+                val res = PartitionForgeEngine.repackSuper(
+                    originalSuperFile = srcTemp,
+                    replacements = stagedReps,
+                    outputFile = tmpOut,
+                    sparseOutput = sparseFlag,
+                    tempDir = tempDir,
+                    onProgress = { written, total -> ctx.reportProgress(written, total) }
+                )
+                val (_, actualName) = container.fileRepository.createOutputFileNonColliding(treeUri, rootDoc, "${baseName}_repacked.img")
+                tmpOut.inputStream().use { inp ->
+                    container.fileRepository.writeStreamToRelativePath(treeUri, rootDoc, actualName, inp)
+                }
+                "Verified repack $actualName (${res.partitionsPacked} partitions, ${Formatters.formatBytes(res.outputSizeBytes)}) SHA-256: ${res.sha256.take(12)}…"
+            } finally {
+                tmpOut.delete()
+                stagedReps.values.forEach { it.delete() }
+                srcTemp.delete()
+            }
+        }
+        Toast.makeText(context, "Super.img repack queued in Activity.", Toast.LENGTH_SHORT).show()
+        onOpenActivity()
     }
 
     val destLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
@@ -139,8 +198,6 @@ fun PartitionForgeScreen(
         errorMessage = null
         report = null
         wrongFormatHint = null
-        stagedFile?.delete()
-        stagedFile = null
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(uriStr)
@@ -224,7 +281,7 @@ fun PartitionForgeScreen(
                             }
                         )
                     ),
-                    capabilityNote = "Read-only • Dynamic super.img repacking not supported. Never accesses device partitions."
+                    capabilityNote = "Inspect & extract super.img • Replace logical partitions & rebuild aligned raw/sparse super.img (read-only on device)"
                 )
             }
 
@@ -259,7 +316,11 @@ fun PartitionForgeScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         ForgixMetricRow("Geometry Offset", "0x${r.geometryOffset.toString(16)}", monospaceValue = true)
                         ForgixMetricRow("Slots / Block Size", "${r.metadataSlotCount} / ${r.logicalBlockSize} B", monospaceValue = true)
-                        ForgixMetricRow("Groups", r.groups.joinToString(", ") { it.name }.ifBlank { "None" })
+                        ForgixMetricRow("Groups", r.groups.joinToString(", ") { g ->
+                            val used = r.partitions.filter { it.groupName == g.name }.sumOf { it.sizeBytes }
+                            if (g.maximumSize > 0L) "${g.name} (${Formatters.formatBytes(used)}/${Formatters.formatBytes(g.maximumSize)})"
+                            else g.name
+                        }.ifBlank { "None" })
                         r.warnings.forEach { w ->
                             Text(w, style = MaterialTheme.typography.bodySmall, color = sem.warning)
                         }
@@ -276,6 +337,24 @@ fun PartitionForgeScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Extract Non-Empty Partitions")
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Wrap repacked super.img as Android Sparse", style = MaterialTheme.typography.bodySmall)
+                                Switch(checked = sparseRepackOutput, onCheckedChange = { sparseRepackOutput = it })
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { repackDestLauncher.launch(null) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (replacements.isEmpty()) "Rebuild super.img" else "Repack super.img (${replacements.size} replaced)")
+                            }
                         }
                     }
                 }
@@ -283,6 +362,7 @@ fun PartitionForgeScreen(
                     ForgixSectionHeader("Logical Partitions (${r.partitions.size})")
                 }
                 items(r.partitions, key = { it.name }, contentType = { "partition" }) { p ->
+                    val rep = replacements[p.name]
                     ForgixCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -296,15 +376,28 @@ fun PartitionForgeScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            }
-                            OutlinedButton(
-                                enabled = p.sizeBytes > 0L,
-                                onClick = {
-                                    pendingPartitions = listOf(p.name)
-                                    destLauncher.launch(null)
+                                rep?.let { (rn, _) ->
+                                    Text("Replacement: $rn", style = MaterialTheme.typography.labelSmall, color = sem.info)
                                 }
-                            ) {
-                                Text(if (p.sizeBytes > 0L) "Extract" else "Empty")
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingReplaceTarget = p.name
+                                        replacePicker.launch(arrayOf("*/*"))
+                                    }
+                                ) {
+                                    Icon(Icons.Outlined.SwapHoriz, contentDescription = "Replace ${p.name}", modifier = Modifier.size(16.dp))
+                                }
+                                OutlinedButton(
+                                    enabled = p.sizeBytes > 0L,
+                                    onClick = {
+                                        pendingPartitions = listOf(p.name)
+                                        destLauncher.launch(null)
+                                    }
+                                ) {
+                                    Text(if (p.sizeBytes > 0L) "Extract" else "Empty")
+                                }
                             }
                         }
                     }

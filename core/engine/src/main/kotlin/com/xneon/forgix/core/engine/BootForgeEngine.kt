@@ -588,6 +588,27 @@ object BootForgeEngine {
         return BootRepackResult(outputName, totalWritten, plan.headerVersion, sha, initialWarnings)
     }
 
+    /**
+     * Validates a generated/repacked boot or vendor_boot image file's header structure, page alignment,
+     * and component boundaries. Returns `(valid, warnings)`.
+     */
+    fun verifyBootImage(bootFile: File, displayName: String = bootFile.name): Pair<Boolean, List<String>> {
+        val plan = analyzeFile(bootFile, displayName)
+        if (!plan.valid) return false to plan.warnings
+        val len = bootFile.length()
+        val problems = plan.warnings.toMutableList()
+        if (plan.pageSize <= 0L) problems += "Invalid page size (${plan.pageSize})."
+        for (c in plan.components) {
+            if (c.offsetBytes % plan.pageSize != 0L) {
+                problems += "Component ${c.id} offset 0x${c.offsetBytes.toString(16)} is not page-aligned (${plan.pageSize} B)."
+            }
+            if (c.offsetBytes + c.sizeBytes > len) {
+                problems += "Component ${c.id} extends beyond image length ($len B)."
+            }
+        }
+        return (problems.isEmpty() && plan.supportsRepack) to problems
+    }
+
     private fun invalidDirectoryPlan(reason: String) = BootDirectoryPlan(
         valid = false,
         variant = "Invalid Directory",

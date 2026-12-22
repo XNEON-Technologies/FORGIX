@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
@@ -75,6 +76,38 @@ fun DroidDoctorScreen(
     var report by remember { mutableStateOf<DiagnosticReport?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val openFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistTreePermission(treeUri)
+        val label = container.fileRepository.describeTreeLabel(treeUri)
+        isLoading = true
+        errorMessage = null
+        report = null
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val root = container.fileRepository.treeRootDocumentUri(treeUri)
+                    val entries = container.fileRepository.collectTreeEntriesRecursively(treeUri, root)
+                    val rels = entries.map { it.relativePath }
+                    val bootHdrs = entries.filter { !it.isDirectory && it.relativePath.lowercase().endsWith("boot.img") }
+                        .take(3)
+                        .mapNotNull { e ->
+                            runCatching {
+                                e.relativePath to container.fileRepository.readFileBytesBounded(e.uri, 4096)
+                            }.getOrNull()
+                        }
+                    val propEntry = entries.firstOrNull { !it.isDirectory && it.relativePath.lowercase().endsWith("build.prop") }
+                    val propText = propEntry?.let {
+                        runCatching { container.fileRepository.readFileBytesBounded(it.uri, 64 * 1024).toString(Charsets.UTF_8) }.getOrNull()
+                    }
+                    DroidDoctorEngine.diagnoseRomDirectory(label, rels, bootHdrs, propText)
+                }
+            }.onSuccess { report = it }
+                .onFailure { errorMessage = it.message ?: "Folder diagnostic scan failed." }
+            isLoading = false
+        }
+    }
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -159,6 +192,13 @@ fun DroidDoctorScreen(
                             )
                         }
                     },
+                    secondaryActions = listOf(
+                        ForgixModuleAction(
+                            label = "Diagnose Folder",
+                            icon = Icons.Outlined.FolderOpen,
+                            onClick = { openFolderLauncher.launch(null) }
+                        )
+                    ),
                     capabilityNote = "Static diagnostics only • Never claims a ROM is safe to flash"
                 )
             }
@@ -237,6 +277,15 @@ fun DroidDoctorScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        f.location?.let { loc ->
+                            Text("Location: $loc", style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily), color = MaterialTheme.colorScheme.primary)
+                        }
+                        f.evidence?.let { ev ->
+                            Text("Evidence: $ev", style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        f.suggestion?.let { sug ->
+                            Text("Next: $sug", style = MaterialTheme.typography.labelSmall, color = sem.info)
+                        }
                     }
                 }
             } else {

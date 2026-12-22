@@ -39,6 +39,7 @@ import com.xneon.forgix.core.designsystem.ModuleAvailabilityPill
 import com.xneon.forgix.core.designsystem.moduleIconFor
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.engine.ModuleRegistry
+import com.xneon.forgix.core.model.CapabilityState
 import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.RecentFileRecord
 
@@ -149,7 +150,7 @@ fun ModuleDetailScreen(
                     ) {
                         Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open File Manager while planned module develops")
+                        Text("Browse Files in File Manager")
                     }
                 }
             }
@@ -174,6 +175,12 @@ fun ModuleDetailScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        val (pillFg, pillBg) = when (capability.state) {
+                            CapabilityState.AVAILABLE -> sem.success to sem.successContainer
+                            CapabilityState.INSPECT_ONLY -> sem.info to sem.infoContainer
+                            CapabilityState.PARTIAL -> sem.warning to sem.warningContainer
+                            CapabilityState.PLANNED -> sem.warning to sem.warningContainer
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -186,9 +193,9 @@ fun ModuleDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             ForgixStatusPill(
-                                label = if (capability.implemented) "Live" else capability.targetPhase,
-                                foreground = if (capability.implemented) sem.success else sem.warning,
-                                background = if (capability.implemented) sem.successContainer else sem.warningContainer
+                                label = capability.state.label,
+                                foreground = pillFg,
+                                background = pillBg
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -197,6 +204,14 @@ fun ModuleDetailScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        capability.limitationNote?.let { note ->
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Limitation: $note",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sem.warning
+                            )
+                        }
                     }
                 }
             }

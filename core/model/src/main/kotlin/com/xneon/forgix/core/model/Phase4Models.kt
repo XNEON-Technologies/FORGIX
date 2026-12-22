@@ -11,7 +11,10 @@ data class DiagnosticFinding(
     val severity: DiagnosticSeverity,
     val code: String,
     val title: String,
-    val detail: String
+    val detail: String,
+    val location: String? = null,
+    val evidence: String? = null,
+    val suggestion: String? = null
 )
 
 data class DiagnosticReport(

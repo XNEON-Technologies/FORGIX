@@ -1,6 +1,6 @@
 # Architecture Overview
 
-XNEON FORGIX (`v1.0.3`) uses a clean 5-module Gradle architecture separating domain models, pure-JVM streaming engines, Material 3 design & motion tokens, Android storage/task infrastructure, and Compose UI inside one unified APK (`com.xneon.forgix`).
+XNEON FORGIX (`v1.1.0`) uses a clean 5-module Gradle architecture separating domain models, pure-JVM streaming engines, Material 3 design & motion tokens, Android storage/task infrastructure, and Compose UI inside one unified APK (`com.xneon.forgix`).
 
 ## Module Dependency Graph
 
@@ -25,12 +25,15 @@ XNEON FORGIX (`v1.0.3`) uses a clean 5-module Gradle architecture separating dom
 | `BinaryPreviewReader` | Paginated 1 KiB hex/ASCII slices and 16 KiB UTF-8 previews |
 | `Sha256Hasher` | Streaming 64 KiB SHA-256 digest with cooperative cancellation |
 | `ArchiveEngine` | Commons Compress + XZ + Brotli + `zstd-jni` streaming browser/extractor/ZIP creator with Zip-Slip & bomb guards |
-| `FirmwareParsers` | Bounds-validated DTB, DTBO, ELF32/64, and MBN (ELF-wrapped & legacy) parsers |
-| `BootForgeEngine` | `boot`/`init_boot`/`recovery` (`v0–v4`) & `vendor_boot` (`v3–v4`) unpack, replace & aligned repack |
+| `CpioRamdiskEngine` | Streaming CPIO (`070701`/`070702`) + LZ4 Legacy (`0x184C2102`)/Framed/GZIP/XZ/BZIP2/ZSTD ramdisk unpack, edit & verified repack |
+| `KernelAndAvbInspector` | ARM64 `Image`/ARM32 `zImage`/compressed kernel banner + AVB 2.0 `AVBf`/`AVB0` descriptor + `vendor_boot v4` table inspector |
+| `FirmwareParsers` / `FirmwareDtbEditor` | Bounds-validated DTB, DTBO entry extraction, ELF32/64, MBN parsers + FDT tree editor, canonical v17 rebuild/verify & DTB diff |
+| `BootForgeEngine` | `boot`/`init_boot`/`recovery` (`v0–v4`) & `vendor_boot` (`v3–v4`) unpack, replace, aligned repack & post-repack verification |
 | `ImageForgeEngine` | Sparse chunk parser, streaming sparse→raw & two-pass raw→sparse encoder (4 MiB coalescing cap) |
-| `PayloadForgeEngine` | Fuzz-safe pure-Kotlin protobuf decoder for `DeltaArchiveManifest` + full-OTA partition extractor |
+| `PayloadForgeEngine` | Fuzz-safe protobuf decoder for `DeltaArchiveManifest`, `SOURCE_COPY` + full-OTA extractor, manifest diff & Markdown reports |
 | `DatBrEngine` | Brotli streaming decompression + `transfer.list` v1–v4 parser & raw partition IMG reconstruction |
-| `PartitionForgeEngine` | Read-only `super.img` `LpMetadataGeometry` + `LpMetadataHeader` v10.x parser & logical partition extractor |
+| `PartitionForgeEngine` | `super.img` LibLP geometry/header v10.x parser, logical partition extractor & verified raw/sparse `repackSuper` |
+| `VendorConfigEngine` / `RomEngineeringEngine` / `RomPortingEngine` | `build.prop`, `fstab`, `init.rc`, SELinux, VINTF XML, BoardConfig parsing, non-destructive ROM ZIP rebuild & Source vs Target Porting Analyzer |
 | `DroidDoctorEngine` | Streaming ROM ZIP layout, Zip-Slip, metadata, boot header, SHA-256 & Markdown diagnostic report generator |
 | `DroidTerminalEngine` | Controlled non-root, workspace-aware command interpreter with explicit privilege-command blocking |
 | `ModuleRegistry` | Single source of truth for module metadata, availability status & format matrix |

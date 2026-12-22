@@ -1,6 +1,7 @@
 package com.xneon.forgix.core.engine
 
 import com.xneon.forgix.core.model.CapabilityItem
+import com.xneon.forgix.core.model.CapabilityState
 import com.xneon.forgix.core.model.EngineeringModuleDescriptor
 import com.xneon.forgix.core.model.FormatCategory
 import com.xneon.forgix.core.model.ModuleAvailability
@@ -16,160 +17,155 @@ object ModuleRegistry {
         EngineeringModuleDescriptor(
             id = ModuleId.BOOTFORGE,
             name = "BootForge",
-            shortDescription = "Unpack & repack boot, vendor_boot, init_boot & recovery images.",
-            purpose = "Inspect, unpack components, replace payloads, and repack Android boot images (v0–v4) and vendor_boot images (v3–v4) preserving header metadata and page alignment.",
+            shortDescription = "Unpack/repack boot & recovery images, ramdisk CPIO, kernel & AVB inspect.",
+            purpose = "Inspect, unpack, edit CPIO ramdisks (GZIP/LZ4/XZ/ZSTD/Raw), inspect Linux kernel & AVB/vbmeta headers, and repack Android boot (v0–v4) & vendor_boot (v3–v4) images with alignment & boundary verification.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 3 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
-            supportedExtensions = listOf("img"),
+            supportedExtensions = listOf("img", "cpio"),
             capabilities = listOf(
-                CapabilityItem("Boot & Vendor Boot Parsing", "Validate ANDROID! (v0–v4) and VNDRBOOT (v3–v4) headers and component layouts.", true, "Phase 3"),
-                CapabilityItem("Component Extraction", "Extract kernel, ramdisk, second, recovery_dtbo, dtb, vendor_ramdisk, and bootconfig with SHA-256 digests.", true, "Phase 3"),
-                CapabilityItem("Replace & Aligned Repack", "Replace selected components and repack while preserving page alignment and original metadata.", true, "Phase 3")
+                CapabilityItem("Boot & Vendor Boot Parsing", "Validate ANDROID! (v0–v4), VNDRBOOT (v3–v4), v4 ramdisk tables, and bootconfig.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Ramdisk CPIO Unpack & Repack", "Detect GZIP/LZ4 Legacy/Framed/XZ/ZSTD/BZIP2/Raw, preserve modes/symlinks/070702 CRC, unpack & rebuild CPIO with TRAILER!!! verification.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Kernel & AVB 2.0 Inspection", "Identify ARM64/ARM32 Linux kernel headers, release strings, appended DTB, AVBf footers & AVB0 vbmeta descriptors.", true, "Inspect Only", CapabilityState.INSPECT_ONLY, "Modifying signed boot/vbmeta images invalidates original signatures; re-signing requires user keys outside FORGIX."),
+                CapabilityItem("Verified Component & Folder Repack", "Replace kernel/ramdisk/DTB/bootconfig or repack from directory with post-write header & boundary checks.", true, "Available", CapabilityState.AVAILABLE)
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.IMAGEFORGE,
             name = "ImageForge",
-            shortDescription = "General EXT2/3/4 unpack/repack, sparse ↔ raw & DAT.BR reconstruction.",
-            purpose = "Includes General Image Unpacker & Repacker (EXT2/3/4 unpack/repack preserving modes & SELinux contexts with boot.img guard), Android sparse ↔ raw conversion, Brotli decompression, and DAT.BR transfer-list IMG reconstruction.",
+            shortDescription = "EXT2/3/4 unpack/repack, sparse ↔ raw, DAT.BR & FS inspection.",
+            purpose = "Includes General Image Unpacker & Repacker (EXT2/3/4 unpack/repack preserving modes & SELinux contexts with boot.img guard), sparse ↔ raw conversion, Brotli decompression, transfer-list IMG reconstruction, and EROFS/F2FS/SquashFS header inspection.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "v1.0.3 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
             supportedExtensions = listOf("img", "bin", "raw", "br", "dat"),
             capabilities = listOf(
-                CapabilityItem("General IMG Unpack & Repack (EXT2/3/4)", "Auto-detect raw or sparse EXT2/3/4 images, extract files with POSIX/SELinux metadata, and repack verified EXT4 images (with automatic boot.img → BootForge routing).", true, "v1.0.3"),
-                CapabilityItem("Sparse Inspection & Conversion", "Inspect RAW/FILL/DONT_CARE/CRC32 chunks and stream-convert sparse ↔ raw with SHA-256.", true, "Phase 3"),
-                CapabilityItem("Brotli Decompression (.dat.br)", "Decompress *.new.dat.br cleanly without confusing raw decompression for reconstructed IMG.", true, "Phase 3"),
-                CapabilityItem("Transfer-List IMG Reconstruction", "Parse transfer.list (v1–v4) and reconstruct raw partition images for full-OTA new/zero/erase commands.", true, "Phase 3")
+                CapabilityItem("General IMG Unpack & Repack (EXT2/3/4)", "Auto-detect raw or sparse EXT2/3/4 images, unpack files with POSIX/SELinux manifest, and verify rebuilt EXT4 images.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("EROFS / F2FS / SquashFS Inspection", "Validate superblocks, block sizes, and format headers safely.", true, "Inspect Only", CapabilityState.INSPECT_ONLY, "Read-only inspection only; EROFS, F2FS, and SquashFS extraction/writing are not implemented."),
+                CapabilityItem("Sparse ↔ Raw Streaming Conversion", "Inspect RAW/FILL/DONT_CARE/CRC32 chunks and stream-convert sparse ↔ raw with SHA-256.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("DAT.BR & Transfer-List Reconstruction", "Decompress *.new.dat.br and reconstruct v1–v4 full-OTA partition IMGs.", true, "Partial", CapabilityState.PARTIAL, "Supports full-OTA new/zero/erase; incremental move/bsdiff/imgdiff transfer commands require base partition blocks.")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.PAYLOADFORGE,
             name = "PayloadForge",
-            shortDescription = "OTA payload.bin manifest decode & selective partition extraction.",
-            purpose = "Decode Android A/B OTA payload.bin (CrAU) protobuf manifests, list partitions & operation types, and extract full-OTA partitions with SHA-256 verification.",
+            shortDescription = "OTA payload.bin decode, extraction (full + SOURCE_COPY) & manifest diff.",
+            purpose = "Decode Android A/B OTA payload.bin (CrAU) manifests, compare two payload manifests, export reports, and extract full-OTA or SOURCE_COPY partitions with manifest SHA-256 verification.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 3 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
             supportedExtensions = listOf("bin"),
             capabilities = listOf(
-                CapabilityItem("CrAU & Protobuf Manifest", "Inspect format version, block size, dynamic groups, partition sizes, hashes, and operation breakdowns.", true, "Phase 3"),
-                CapabilityItem("Selective Partition Extraction", "Extract supported full-OTA ops (REPLACE, REPLACE_BZ, REPLACE_XZ, REPLACE_ZSTD, ZERO, DISCARD) with SHA-256 verify.", true, "Phase 3"),
-                CapabilityItem("Honest Delta Reporting", "Flags unsupported incremental delta ops (SOURCE_COPY, BSDIFF, BROTLI_BSDIFF, PUFFDIFF, etc.) clearly.", true, "Phase 3")
+                CapabilityItem("CrAU Manifest, Diff & Report Export", "Inspect format/group/hash/op breakdowns, compare two payload.bin files, and export Markdown reports.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Partition Extraction", "Extract REPLACE/BZ/XZ/ZSTD/ZERO/DISCARD ops directly, plus SOURCE_COPY when supplied a matching base .img.", true, "Partial", CapabilityState.PARTIAL, "Binary delta ops (BSDIFF, BROTLI_BSDIFF, PUFFDIFF, ZUCCHINI) require native binary diff engines and are honestly blocked.")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.PARTITIONFORGE,
             name = "PartitionForge",
-            shortDescription = "Dynamic partition super.img liblp inspector & extractor.",
-            purpose = "Inspect Android super.img LP geometry, v10.x metadata header, partition groups, extents, and extract logical partitions safely read-only.",
+            shortDescription = "Dynamic super.img inspect, logical extract & verified super repack.",
+            purpose = "Inspect Android super.img LibLP v10.x geometry, slots, groups, and extents; extract logical partitions; and replace partition images to reconstruct aligned raw or sparse super.img with self-verification.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 3 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
             supportedExtensions = listOf("img"),
             capabilities = listOf(
-                CapabilityItem("LP Metadata Inspection", "Validate LpMetadataGeometry & LpMetadataHeader v10.x, groups, partitions, and extents.", true, "Phase 3"),
-                CapabilityItem("Logical Partition Extraction", "Stream-extract system, vendor, product, system_ext, odm, and linear/zero extents with SHA-256.", true, "Phase 3")
+                CapabilityItem("LibLP Metadata & Group Quota Analysis", "Validate LpMetadataGeometry, LpMetadataHeader v10.x, group budgets, and extents.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Logical Partition Extraction", "Stream-extract system, vendor, product, system_ext, odm, and linear/zero extents with SHA-256.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Super.img Replacement & Rebuild", "Replace logical partition .img files respecting group max_size and alignment, write raw or sparse super.img, and verify LibLP checksums.", true, "Available", CapabilityState.AVAILABLE, "Operates strictly on image files offline; never writes to physical device partitions.")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.FIRMWAREFORGE,
             name = "FirmwareForge",
-            shortDescription = "Deep DTB, DTBO, ELF/MBN parsing, symbols & streaming hex viewer.",
-            purpose = "Validate and inspect Flattened Device Trees, Android DTBO tables, ELF32/ELF64 segments/sections/symbols, Qualcomm MBN headers, and raw hex slices.",
+            shortDescription = "DTB tree/edit/rebuild/diff, DTBO extract, ELF/MBN inspect & hex view.",
+            purpose = "Parse & edit DTB device tree properties with canonical v17 rebuild/verify, compare DTBs, extract DTBO entries, and inspect ELF32/ELF64 segments/symbols, Qualcomm MBN headers, and raw hex slices.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 2 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
             supportedExtensions = listOf("dtb", "dtbo", "elf", "mbn", "bin", "so"),
             capabilities = listOf(
-                CapabilityItem("DTB Structural Parser", "Validate FDT header, memory reserve map, node tree, properties, and string table offsets.", true, "Phase 2"),
-                CapabilityItem("DTBO Table Parser", "Inspect DTBO header and validate every entry offset, size, ID, rev, and embedded FDT magic.", true, "Phase 2"),
-                CapabilityItem("ELF32/64 & Symbols", "Decode class, endianness, machine, entry point, program headers, section headers, and .symtab/.dynsym symbols.", true, "Phase 2"),
-                CapabilityItem("MBN Variant Inspector", "Detect ELF-wrapped MBN hash segments and legacy standalone MBN v3–v7 headers with bounds validation.", true, "Phase 2"),
-                CapabilityItem("Streaming Hex Viewer", "Browse bounded 1 KiB hex/ASCII windows at arbitrary offsets without exhausting RAM.", true, "Phase 1")
+                CapabilityItem("DTB Structural Parser, Diff & Property Editor", "Inspect FDT nodes/props, compare two DTBs, modify properties safely, and serialize/re-verify canonical v17 DTB.", true, "Available", CapabilityState.AVAILABLE, "Direct binary DTB editing supported; full DTS text compiler is not bundled."),
+                CapabilityItem("DTBO Table & DTB Entry Extraction", "Validate DTBO header/entries and extract individual embedded .dtb slices.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("ELF32/64, MBN & Streaming Hex Viewer", "Decode class, machine, sections, symbols, MBN segments, and bounded 1 KiB hex slices.", true, "Inspect Only", CapabilityState.INSPECT_ONLY, "ELF and MBN patching/disassembly are not supported.")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.ARCHIVEFORGE,
             name = "ArchiveForge",
-            shortDescription = "Browse, preview, extract archives & create ZIPs safely.",
-            purpose = "Stream-inspect and extract ZIP, TAR, TAR.GZ/XZ/BZ2/ZST, GZIP, XZ, BZIP2, Brotli, ZSTD, LZ4, and 7Z archives with Zip-Slip and archive-bomb protection, and create ZIP archives.",
+            shortDescription = "Browse/extract all formats, encrypted detect & ZIP/TAR.* creation.",
+            purpose = "Stream-inspect & extract ZIP, TAR, TAR.GZ/XZ/BZ2/ZST, GZIP, XZ, BZIP2, Brotli, ZSTD, LZ4, and 7Z with Zip-Slip, encryption, and bomb guards; create verified ZIP, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, and TAR.ZST archives.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 2 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
             supportedExtensions = listOf("zip", "apk", "tar", "gz", "tgz", "xz", "txz", "br", "7z", "zst", "lz4", "bz2"),
             capabilities = listOf(
-                CapabilityItem("Streaming Archive Browser", "List entries, sizes, ratios, compression methods, and security warnings for multi-entry and stream formats.", true, "Phase 2"),
-                CapabilityItem("Selective & Full Extraction", "Extract selected entries or full archives to SAF directories with progress, cancellation, and no silent overwrites.", true, "Phase 2"),
-                CapabilityItem("ZIP Archive Creation", "Create ZIP archives from multiple selected files with configurable compression level (0–9) and SHA-256 verification.", true, "Phase 2"),
-                CapabilityItem("Security Guards", "Blocks path traversal (Zip-Slip), skips symlinks/special entries, and enforces size/entry/ratio bomb limits.", true, "Phase 2"),
-                CapabilityItem("Text Entry Preview", "Preview text/config files directly inside archives without extracting to disk.", true, "Phase 2")
+                CapabilityItem("Streaming Browser & Text Preview", "List entries, compression ratios, encrypted-entry flags, and nested archive hints.", true, "Available", CapabilityState.AVAILABLE, "Detects password-protected ZIP/7Z entries honestly; password decryption is not supported."),
+                CapabilityItem("Safe Selective & Full Extraction", "Extract entries with Zip-Slip normalization, symlink skipping, and configurable bomb limits.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Archive Creation (ZIP & TAR Families)", "Create verified ZIP, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, and TAR.ZST archives with SHA-256.", true, "Partial", CapabilityState.PARTIAL, "7Z creation is not implemented in this release.")
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.DROIDDOCTOR,
             name = "DroidDoctor",
-            shortDescription = "ROM ZIP diagnostics, structure validation & report export.",
-            purpose = "Inspect ROM ZIP packages via streaming, validate Zip-Slip paths and boot.img headers, detect OTA layout, compute SHA-256, and export Markdown reports without making false flashing-safety claims.",
+            shortDescription = "Deep ROM ZIP & folder diagnostics, duplicate/symlink/AVB checks.",
+            purpose = "Diagnose ROM ZIP packages and extracted SAF ROM directories for Zip-Slip, duplicate paths, symlinks, build.prop metadata, payload/boot headers, AVB vbmeta presence, and export Markdown reports.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 4 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = true,
             supportedExtensions = listOf("zip"),
             capabilities = listOf(
-                CapabilityItem("ROM Layout & Path Validation", "Detect payload.bin, super.img, dat.br, or recovery ZIP layouts and check Zip-Slip safety.", true, "Phase 4"),
-                CapabilityItem("Metadata & Boot Header Check", "Parse META-INF/com/android/metadata and inspect embedded boot.img headers without RAM bloat.", true, "Phase 4"),
-                CapabilityItem("Exportable Diagnostic Reports", "Generate structured ERROR / WARNING / INFO / UNSUPPORTED Markdown reports with SHA-256.", true, "Phase 4")
+                CapabilityItem("ROM ZIP & Folder Structural Audit", "Check Zip-Slip, duplicates, long paths, ZIP symlinks, build.prop, boot/payload headers, AVB presence, and SHA-256.", true, "Available", CapabilityState.AVAILABLE, "Static diagnostics never claim or guarantee flashing safety."),
+                CapabilityItem("Exportable Diagnostic Reports", "Structured findings with Location, Evidence, and Suggested Investigation in Markdown.", true, "Available", CapabilityState.AVAILABLE)
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.DROIDTERMINAL,
             name = "DroidTerminal",
-            shortDescription = "Controlled workspace-aware developer terminal (non-root).",
-            purpose = "Provide a safe local developer command interpreter scoped to user workspaces with built-in inspection commands and explicit blocking of privileged commands.",
+            shortDescription = "Controlled workspace developer shell (boot/dtb/elf/prop/grep/cmp).",
+            purpose = "Safe local workspace command interpreter with real file inspection utilities (help, man, ls, pwd, stat, inspect, boot, dtb, elf, prop, cat, head, grep, cmp, hash, hex, strings, unzip-list, df, uname, history).",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 4 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = false,
             supportedExtensions = listOf("sh"),
             capabilities = listOf(
-                CapabilityItem("Controlled Local Execution", "Built-in help, ls, pwd, stat, inspect, hash, hex, strings, unzip-list, df, uname, echo, history, clear.", true, "Phase 4"),
-                CapabilityItem("Privilege Safety", "Blocks su, sudo, dd, fastboot, flash, rm, chmod, and arbitrary privileged execution.", true, "Phase 4"),
-                CapabilityItem("Copy & History", "Maintains session command history and full transcript copy/clear controls.", true, "Phase 4")
+                CapabilityItem("Controlled Local Engineering Shell", "Workspace-scoped inspection, search (grep), prop parsing, binary compare (cmp), and header tools.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("Privilege Isolation", "Explicitly blocks su, sudo, dd, fastboot, flash, rm, chmod, and elevated operations.", true, "Available", CapabilityState.AVAILABLE)
             )
         ),
         EngineeringModuleDescriptor(
             id = ModuleId.ROMWORKSPACE,
             name = "ROMWorkspace",
-            shortDescription = "Scoped-storage project workspaces, import, rename & export.",
-            purpose = "Organize ROM and firmware development projects using Android Storage Access Framework folders while respecting scoped storage.",
+            shortDescription = "ROM projects, ROM Modifier, Porting Compatibility & Vendor Configs.",
+            purpose = "Organize ROM projects over SAF, modify recovery/raw ROM ZIPs & build.prop non-destructively with verified rebuilds, and run Source vs Target Porting Compatibility analysis across build.prop, fstab, SELinux, VINTF, kernel & hardware.",
             availability = ModuleAvailability.AVAILABLE,
-            targetPhase = "Phase 4 Complete",
+            targetPhase = "v1.1 Expanded",
             supportsDirectInspect = false,
             supportedExtensions = emptyList(),
             capabilities = listOf(
-                CapabilityItem("Create, Rename & Edit Projects", "Manage named SAF project workspaces with notes and last-opened tracking.", true, "Phase 4"),
-                CapabilityItem("Integrated SAF File Manager", "Browse, sort, search, rename, copy, move, delete with confirmation, multi-select, and preview files.", true, "Phase 1"),
-                CapabilityItem("Import & Export Manifest", "Import files into workspace folders via SAF and export workspace metadata JSON.", true, "Phase 4")
+                CapabilityItem("Project Workspaces & SAF File Manager", "Create/rename workspaces, browse, multi-select, copy/move, rename, delete, import, export JSON.", true, "Available", CapabilityState.AVAILABLE),
+                CapabilityItem("ROM Modification Studio", "Inspect ROM layout, edit build.prop safely, replace/add ZIP entries, and rebuild verified recovery ROM ZIPs.", true, "Partial", CapabilityState.PARTIAL, "Direct ZIP rebuild applies to recovery/raw ROM ZIPs; A/B payload.bin ZIPs require partition extraction."),
+                CapabilityItem("ROM Porting & Vendor Config Analyzer", "Compare SoC, ABI, Android/VNDK, kernel, boot header, super layout, DTB/DTBO, fstab/encryption, SELinux, VINTF HALs & .ko modules.", true, "Available", CapabilityState.AVAILABLE, "Static comparison never guarantees a bootable port or fabricates missing vendor blobs.")
             )
         )
     )
 
     val supportedFormats: List<SupportedFormatReference> = listOf(
-        SupportedFormatReference("Android Boot Image (v0–v4)", listOf("img"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Inspect, unpack components & page-aligned repack", "AVB v4 re-signing not bundled"),
-        SupportedFormatReference("Vendor Boot Image (v3–v4)", listOf("img"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Inspect, unpack vendor_ramdisk/DTB/bootconfig & repack", "AVB re-signing not bundled"),
-        SupportedFormatReference("EXT2 / EXT3 / EXT4 Partition Image", listOf("img", "raw"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Inspect, unpack with POSIX/SELinux manifest & repack EXT4", "Complete in General Image Unpacker"),
-        SupportedFormatReference("Android Sparse Image", listOf("img", "bin"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Sparse ↔ raw conversion & wrapped EXT4 unpack/repack", "Complete"),
-        SupportedFormatReference("EROFS / F2FS / SquashFS Image", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Magic & superblock inspection", "Extraction/repacking unsupported"),
-        SupportedFormatReference("OTA Payload (CrAU)", listOf("bin"), FormatCategory.OTA_PAYLOAD, ModuleId.PAYLOADFORGE, "Protobuf manifest decode & full-OTA partition extraction", "Incremental delta ops & repacking unsupported"),
-        SupportedFormatReference("Dynamic Partition (super.img)", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.PARTITIONFORGE, "Read-only liblp v10.x table & logical partition extraction", "Repacking & device flashing excluded"),
-        SupportedFormatReference("Device Tree Blob (DTB)", listOf("dtb"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Header, nodes, props & bounds check", "Read-only (no DTB editing/repack)"),
-        SupportedFormatReference("Android DTBO Table", listOf("dtbo", "img"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Table header, entry bounds & FDT magic check", "Read-only"),
-        SupportedFormatReference("ELF / MBN-wrapped ELF", listOf("elf", "mbn", "so"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Headers, sections, symbols & MBN segments", "Disassembly excluded"),
-        SupportedFormatReference("ZIP / APK", listOf("zip", "apk"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview, extract & create ZIP (files/folders)", "Complete"),
-        SupportedFormatReference("TAR / TAR.GZ / XZ / BZ2 / ZST / GZIP / LZ4 / 7Z", listOf("tar", "gz", "tgz", "xz", "txz", "bz2", "zst", "lz4", "7z"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, text preview & safe streaming extract", "Non-ZIP archive creation unsupported"),
-        SupportedFormatReference("DAT.BR + transfer.list (v1–v4)", listOf("br", "dat", "list"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Brotli decompress & full-OTA partition IMG reconstruction", "Incremental patch ops unsupported"),
-        SupportedFormatReference("Pictures (PNG / JPEG / WebP / GIF / BMP)", listOf("png", "jpg", "jpeg", "webp", "gif", "bmp"), FormatCategory.IMAGE_MEDIA, ModuleId.IMAGEFORGE, "Header dimension detect & downsampled picture preview", "Raster image editing excluded"),
-        SupportedFormatReference("Logs / Properties / Scripts", listOf("log", "txt", "prop", "json", "xml", "sh", "rc"), FormatCategory.TEXT_CONFIG, ModuleId.DROIDDOCTOR, "UTF-8 text & hex preview + ROM diagnostics", "Complete")
+        SupportedFormatReference("Android Boot & Vendor Boot (v0–v4)", listOf("img", "cpio"), FormatCategory.BOOT_IMAGE, ModuleId.BOOTFORGE, "Inspect, unpack/edit/repack CPIO ramdisk, kernel/AVB inspect & aligned boot repack", "AVB private-key re-signing external"),
+        SupportedFormatReference("EXT2 / EXT3 / EXT4 Image", listOf("img", "raw"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Inspect, unpack (direct + indirect blocks, POSIX/SELinux manifest) & repack EXT4", "Complete"),
+        SupportedFormatReference("Android Sparse Image", listOf("img", "bin"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Sparse ↔ raw conversion & wrapped EXT4/super peek", "Complete"),
+        SupportedFormatReference("EROFS / F2FS / SquashFS Image", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Superblock & magic inspection only", "Read-only (Inspect Only)"),
+        SupportedFormatReference("OTA Payload (CrAU)", listOf("bin"), FormatCategory.OTA_PAYLOAD, ModuleId.PAYLOADFORGE, "Manifest decode/diff & full-OTA + SOURCE_COPY (with base IMG) extract", "Binary deltas (BSDIFF/PUFFDIFF) unsupported"),
+        SupportedFormatReference("Dynamic Partition (super.img)", listOf("img"), FormatCategory.PARTITION_IMAGE, ModuleId.PARTITIONFORGE, "LibLP inspect, logical extract & verified raw/sparse super.img repack", "Offline image files only"),
+        SupportedFormatReference("Device Tree (DTB / DTBO)", listOf("dtb", "dtbo"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "Parse, DTB property edit & verified v17 rebuild, diff & DTBO entry extract", "DTS text compiler excluded"),
+        SupportedFormatReference("ELF / Qualcomm MBN", listOf("elf", "mbn", "so"), FormatCategory.FIRMWARE, ModuleId.FIRMWAREFORGE, "ELF32/64 headers/sections/symbols & MBN validation", "Read-only (Inspect Only)"),
+        SupportedFormatReference("ZIP / APK", listOf("zip", "apk"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, encrypted detect, preview, extract, create & ROM ZIP rebuild", "Encrypted extraction unsupported"),
+        SupportedFormatReference("TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / TAR.ZST", listOf("tar", "tgz", "txz", "tbz2", "zst"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Browse, preview, extract & multi-file archive creation", "Complete"),
+        SupportedFormatReference("Single Streams (GZ/XZ/BZ2/BR/ZST/LZ4) & 7Z", listOf("gz", "xz", "bz2", "br", "zst", "lz4", "7z"), FormatCategory.ARCHIVE, ModuleId.ARCHIVEFORGE, "Inspect & safe extract (plus encrypted 7Z detection)", "7Z creation & encrypted 7Z extract unsupported"),
+        SupportedFormatReference("DAT.BR + transfer.list (v1–v4)", listOf("br", "dat", "list"), FormatCategory.PARTITION_IMAGE, ModuleId.IMAGEFORGE, "Brotli decompress & full-OTA partition IMG reconstruction", "Incremental patches require base blocks"),
+        SupportedFormatReference("Vendor/Porting Configs (.prop/fstab/.rc/VINTF/SELinux)", listOf("prop", "rc", "xml", "mk"), FormatCategory.TEXT_CONFIG, ModuleId.ROMWORKSPACE, "Parse & Source vs Target ROM Porting Compatibility Analyzer", "Static analysis only (no boot guarantee)"),
+        SupportedFormatReference("Pictures (PNG / JPEG / WebP / GIF / BMP)", listOf("png", "jpg", "jpeg", "webp", "gif", "bmp"), FormatCategory.IMAGE_MEDIA, ModuleId.IMAGEFORGE, "Header resolution detect & downsampled picture preview", "Raster image editing excluded"),
+        SupportedFormatReference("ROM Packages & Logs", listOf("zip", "log", "txt"), FormatCategory.TEXT_CONFIG, ModuleId.DROIDDOCTOR, "Deep ROM ZIP/folder diagnostics, duplicate/symlink/AVB checks & Markdown export", "Complete")
     )
 
     fun byId(id: ModuleId): EngineeringModuleDescriptor =

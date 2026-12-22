@@ -73,6 +73,7 @@ import com.xneon.forgix.ui.screens.OnboardingScreen
 import com.xneon.forgix.ui.screens.OpenSourceLicensesScreen
 import com.xneon.forgix.ui.screens.PartitionForgeScreen
 import com.xneon.forgix.ui.screens.PayloadForgeScreen
+import com.xneon.forgix.ui.screens.RomEngineeringScreen
 import com.xneon.forgix.ui.screens.SettingsDetailScreen
 import com.xneon.forgix.ui.screens.SettingsScreen
 import com.xneon.forgix.ui.screens.ToolsScreen
@@ -322,6 +323,7 @@ fun ForgixAppRoot(
                 ToolsScreen(
                     onOpenModule = { id -> navigateToModule(id) },
                     onOpenGeneralImage = { navController.navigate(ForgixRoutes.generalImage()) },
+                    onOpenRomEngineering = { navController.navigate(ForgixRoutes.romEngineering()) },
                     onOpenFormatsReference = { navController.navigate(ForgixRoutes.FORMATS) },
                     onOpenFilePicker = {
                         nextPickerTab = "overview"
@@ -344,7 +346,8 @@ fun ForgixAppRoot(
                         }
                         navController.navigate(ForgixRoutes.fileManager(ws.treeUriString, ws.id))
                     },
-                    onOpenFileManager = { navController.navigate(ForgixRoutes.fileManager()) }
+                    onOpenFileManager = { navController.navigate(ForgixRoutes.fileManager()) },
+                    onOpenRomEngineering = { navController.navigate(ForgixRoutes.romEngineering()) }
                 )
             }
 
@@ -574,6 +577,19 @@ fun ForgixAppRoot(
                     onOpenHexViewer = { targetUri -> navController.navigate(ForgixRoutes.inspector(targetUri, "hex")) },
                     onOpenFileManager = { treeUri -> navController.navigate(ForgixRoutes.fileManager(treeUri)) },
                     onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) }
+                )
+            }
+
+            composable(
+                route = ForgixRoutes.ROM_ENGINEERING,
+                arguments = listOf(navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null })
+            ) { entry ->
+                RomEngineeringScreen(
+                    container = container,
+                    initialUri = entry.arguments?.getString("uri"),
+                    onBack = { navController.popBackStack() },
+                    onOpenActivity = { navigateTopLevel(ForgixRoutes.ACTIVITY) },
+                    onOpenModule = { id, uriStr -> navigateToModule(id, uriStr) }
                 )
             }
 

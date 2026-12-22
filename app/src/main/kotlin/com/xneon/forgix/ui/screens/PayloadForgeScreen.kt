@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.Button
@@ -26,12 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,7 @@ import com.xneon.forgix.core.model.FormatDetectionResult
 import com.xneon.forgix.core.model.ModuleId
 import com.xneon.forgix.core.model.PayloadManifestReport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -70,28 +73,68 @@ fun PayloadForgeScreen(
     onOpenModule: (ModuleId, String?) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val spacing = ForgixThemeTokens.spacing
     val sem = ForgixThemeTokens.semantic
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
     var loadNonce by remember { mutableIntStateOf(0) }
     var pendingIntent by remember { mutableStateOf(PayloadFileIntent.INSPECT) }
     var fileName by remember { mutableStateOf("payload.bin") }
-    var stagedFile by remember { mutableStateOf<File?>(null) }
     var report by remember { mutableStateOf<PayloadManifestReport?>(null) }
+    var comparisonMarkdown by remember { mutableStateOf<String?>(null) }
     var wrongFormatHint by remember { mutableStateOf<FormatDetectionResult?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingPartitions by remember { mutableStateOf<List<String>>(emptyList()) }
-
-    DisposableEffect(Unit) {
-        onDispose { stagedFile?.delete() }
-    }
+    var pendingSourceCopyPartition by remember { mutableStateOf<String?>(null) }
+    var basePartitionUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingExportMarkdown by remember { mutableStateOf<String?>(null) }
 
     val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             container.fileRepository.persistDocumentPermission(uri)
             activeUri = uri.toString()
+            comparisonMarkdown = null
             loadNonce++
+        }
+    }
+
+    val compareLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val primary = report ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistDocumentPermission(uri)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val (otherName, _) = container.fileRepository.queryBasicMeta(uri)
+                    val tmp = container.fileRepository.stageUriToTempFile(uri, container.systemInfo.tempWorkspaceDir(), "pay_cmp_")
+                    try {
+                        val otherRep = PayloadForgeEngine.inspectPayload(tmp)
+                        if (!otherRep.valid) throw IllegalArgumentException("Comparison file is not a valid CrAU payload.")
+                        PayloadForgeEngine.comparePayloads(fileName, primary, otherName, otherRep)
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+            }.onSuccess { md -> comparisonMarkdown = md }
+                .onFailure { err -> Toast.makeText(context, "Compare failed: ${err.message}", Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    val exportReportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { destUri ->
+        val text = pendingExportMarkdown ?: return@rememberLauncherForActivityResult
+        pendingExportMarkdown = null
+        if (destUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    container.fileRepository.openOutputStream(destUri).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+            }.onSuccess {
+                Toast.makeText(context, "Payload report exported.", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -102,7 +145,9 @@ fun PayloadForgeScreen(
         val rootDoc = container.fileRepository.treeRootDocumentUri(treeUri)
         val destLabel = container.fileRepository.describeTreeLabel(treeUri)
         val targets = pendingPartitions.toList()
+        val suppliedBase = basePartitionUri
         pendingPartitions = emptyList()
+        basePartitionUri = null
 
         targets.forEach { partName ->
             val partInfo = report?.partitions?.firstOrNull { it.name == partName }
@@ -113,9 +158,12 @@ fun PayloadForgeScreen(
                 totalBytes = partInfo?.sizeBytes?.takeIf { it > 0L }
             ) { ctx ->
                 val srcTemp = container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), container.systemInfo.tempWorkspaceDir(), "payload_")
+                val baseTemp = if (suppliedBase != null && targets.size == 1) {
+                    container.fileRepository.stageUriToTempFile(suppliedBase, container.systemInfo.tempWorkspaceDir(), "base_")
+                } else null
                 val tempOut = File.createTempFile("part_${partName}_", ".img", container.systemInfo.tempWorkspaceDir())
                 try {
-                    val res = PayloadForgeEngine.extractPartition(srcTemp, partName, tempOut) { done, total ->
+                    val res = PayloadForgeEngine.extractPartition(srcTemp, partName, tempOut, baseTemp) { done, total ->
                         ctx.reportProgress(done, total)
                     }
                     val (_, actualName) = container.fileRepository.createOutputFileNonColliding(treeUri, rootDoc, "$partName.img")
@@ -130,12 +178,23 @@ fun PayloadForgeScreen(
                     "Wrote $actualName (${Formatters.formatBytes(res.bytesWritten)}) • $matchNote"
                 } finally {
                     tempOut.delete()
+                    baseTemp?.delete()
                     srcTemp.delete()
                 }
             }
         }
         Toast.makeText(context, "Queued ${targets.size} partition extraction(s) in Activity.", Toast.LENGTH_SHORT).show()
         onOpenActivity()
+    }
+
+    val pickBasePartitionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pName = pendingSourceCopyPartition ?: return@rememberLauncherForActivityResult
+        pendingSourceCopyPartition = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistDocumentPermission(uri)
+        basePartitionUri = uri
+        pendingPartitions = listOf(pName)
+        destLauncher.launch(null)
     }
 
     LaunchedEffect(activeUri, loadNonce) {
@@ -146,8 +205,6 @@ fun PayloadForgeScreen(
         errorMessage = null
         report = null
         wrongFormatHint = null
-        stagedFile?.delete()
-        stagedFile = null
         runCatching {
             withContext(Dispatchers.IO) {
                 val uri = Uri.parse(uriStr)
@@ -275,6 +332,51 @@ fun PayloadForgeScreen(
                                 Text("Extract All Supported (${r.partitions.count { it.fullySupportedForExtract }})")
                             }
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { compareLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Compare")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    pendingExportMarkdown = PayloadForgeEngine.formatManifestReport(fileName, r)
+                                    exportReportLauncher.launch("${fileName.substringBeforeLast('.')}_manifest.md")
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export")
+                            }
+                        }
+                    }
+                }
+                comparisonMarkdown?.let { cmpMd ->
+                    item(key = "cmp_card", contentType = "card") {
+                        ForgixCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ForgixSectionHeader("Payload Diff Report", modifier = Modifier.weight(1f))
+                                OutlinedButton(onClick = {
+                                    pendingExportMarkdown = cmpMd
+                                    exportReportLauncher.launch("payload_diff.md")
+                                }) { Text("Save Diff") }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = cmpMd.take(2500),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = ForgixThemeTokens.monoFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 item(key = "part_hdr", contentType = "header") {
@@ -295,17 +397,28 @@ fun PayloadForgeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 p.unsupportedOpsSummary?.let {
-                                    Text("Unsupported delta ops: $it", style = MaterialTheme.typography.labelSmall, color = sem.warning)
+                                    Text(
+                                        if (p.supportsWithSourceCopy) "Requires base partition for SOURCE_COPY"
+                                        else "Delta ops: $it",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (p.supportsWithSourceCopy) sem.info else sem.warning
+                                    )
                                 }
                             }
-                            OutlinedButton(
-                                enabled = p.fullySupportedForExtract,
-                                onClick = {
-                                    pendingPartitions = listOf(p.name)
-                                    destLauncher.launch(null)
-                                }
-                            ) {
-                                Text(if (p.fullySupportedForExtract) "Extract" else "Delta")
+                            when {
+                                p.fullySupportedForExtract -> OutlinedButton(
+                                    onClick = {
+                                        pendingPartitions = listOf(p.name)
+                                        destLauncher.launch(null)
+                                    }
+                                ) { Text("Extract") }
+                                p.supportsWithSourceCopy -> OutlinedButton(
+                                    onClick = {
+                                        pendingSourceCopyPartition = p.name
+                                        pickBasePartitionLauncher.launch(arrayOf("*/*"))
+                                    }
+                                ) { Text("Base + Extract") }
+                                else -> OutlinedButton(enabled = false, onClick = {}) { Text("Delta") }
                             }
                         }
                     }

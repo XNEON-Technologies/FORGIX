@@ -95,7 +95,7 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not configured; publishing R8 debug-signed APK + unsigned R8 release APK."
+            echo "::warning::Owner production signing secrets are NOT configured (missing ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Production release-signing step stopped; only R8 debug-signed preview and unsigned R8 APKs will be staged."
           fi
 
       - name: Assemble Debug & Release APKs
@@ -157,7 +157,15 @@ jobs:
           fi
 
           cd release-assets
+          AAPT2="${ANDROID_HOME}/build-tools/35.0.0/aapt2"
+          for apk in *.apk; do
+            echo "=== Verifying $apk ==="
+            BADGING=$("$AAPT2" dump badging "$apk" | head -n 5)
+            echo "$BADGING"
+            echo "$BADGING" | grep -q "name='com.xneon.forgix'" || { echo "ERROR: Invalid package ID in $apk"; exit 1; }
+          done
           sha256sum *.apk > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload Release Artifacts

@@ -5,7 +5,7 @@
 XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack Compose, and Material 3 by **XNEON Technologies** (**Developed By Shivansh Ranjan Tripathi**).
 
 - **Application ID**: `com.xneon.forgix`
-- **Version**: `1.0.3` (Single Unified APK)
+- **Version**: `1.1.0` (Single Unified APK)
 - **Minimum Android**: Android 10 (API 29)
 - **Target Architecture**: ARM64 (`arm64-v8a`)
 - **License**: [GNU General Public License v3.0](LICENSE)
@@ -15,22 +15,21 @@ XNEON FORGIX is a native Android Engineering Toolkit built with Kotlin, Jetpack 
 
 ---
 
-## Complete Feature Matrix (v1.0.3)
+## Complete Feature Matrix (v1.1.0)
 
-All 9 core modules are implemented inside one unified APK (`com.xneon.forgix`) and marked `AVAILABLE` in [ModuleRegistry.kt](core/engine/src/main/kotlin/com/xneon/forgix/core/engine/ModuleRegistry.kt), plus a dedicated **General Image Unpacker & Repacker** integrated directly with BootForge and the SAF File Manager:
+All 9 core modules live inside one unified APK (`com.xneon.forgix`) with operation-level honest states (`AVAILABLE`, `INSPECT_ONLY`, `PARTIAL`, `PLANNED`) in [ModuleRegistry.kt](core/engine/src/main/kotlin/com/xneon/forgix/core/engine/ModuleRegistry.kt), alongside the integrated **General Image Unpacker & Repacker** and **ROM Modifier & Porting Studio**:
 
-| Module / Tool | Status | Implemented Capabilities |
+| Module / Tool | Operation Status | Implemented Capabilities & Honest Scope |
 | --- | --- | --- |
-| **General Image Unpacker & Repacker** | `AVAILABLE` | Intelligent `.img` inspector & EXT2/3/4 unpacker/repacker (raw & sparse EXT4, `forgix_fs_metadata.json` preserving POSIX modes, UID/GID, symlinks, and `security.selinux` xattrs, self-verified repack), downsampled picture preview/dimensions (`PNG`, `JPEG`, `WEBP`, `GIF`, `BMP`), read-only `EROFS`/`F2FS`/`SquashFS` inspection, and **strict `boot.img` guard + 1-tap handoff to BootForge** (plus PayloadForge/PartitionForge/FirmwareForge/ArchiveForge routing). |
-| **BootForge** | `AVAILABLE` | `boot.img` / `init_boot.img` / `recovery.img` (`v0–v4`) & `vendor_boot.img` (`v3–v4`) inspection, component unpack with `boot_metadata.json` & SHA-256, component replacement, and folder/component page-aligned repack. Blocks non-boot images and routes cleanly. |
-| **ImageForge** | `AVAILABLE` | Android Sparse chunk table inspection (`RAW`, `FILL`, `DONT_CARE`, `CRC32`), streaming sparse↔raw conversion, Brotli `.new.dat.br` decompression, `transfer.list` (`v1–v4`) raw partition IMG reconstruction, and shortcut to General Image Unpacker. |
-| **PayloadForge** | `AVAILABLE` | CrAU OTA `payload.bin` protobuf manifest decoder, partition/op listing, selective & full extraction (`REPLACE`, `REPLACE_BZ`, `REPLACE_XZ`, `REPLACE_ZSTD`, `ZERO`, `DISCARD`) with SHA-256 verification. Delta ops honestly reported as unsupported. |
-| **PartitionForge** | `AVAILABLE` | Read-only `super.img` `LpMetadataGeometry` + `LpMetadataHeader` v10.x parsing (groups, partitions, extents) and streaming logical partition extraction (`LINEAR` / `ZERO` extents). |
-| **FirmwareForge** | `AVAILABLE` | Bounds-validated DTB (header, memreserve, nodes, properties, strings), DTBO table & entry validation, ELF32/ELF64 (PH, SH, `.shstrtab`, `.symtab`/`.dynsym`), MBN (ELF-wrapped & legacy v3–v7), and paginated hex viewer. |
-| **ArchiveForge** | `AVAILABLE` | Streaming browse, preview, selective & full extraction for `ZIP`, `TAR`, `TAR.GZ`, `TAR.XZ`, `TAR.BZ2`, `TAR.ZST`, `GZIP`, `XZ`, `BZIP2`, `Brotli`, `ZSTD`, `LZ4` (framed), and `7Z`. Multi-file ZIP creation (levels 0–9) with SHA-256. Zip-Slip, symlink & archive-bomb protection. |
-| **DroidDoctor** | `AVAILABLE` | Streaming ROM ZIP diagnostics, layout detection, Zip-Slip path checks, `META-INF/com/android/metadata`, `boot.img` header check, SHA-256, `ERROR`/`WARNING`/`INFO`/`UNSUPPORTED` report export (Markdown). Never claims static checks guarantee flashing safety. |
-| **DroidTerminal** | `AVAILABLE` | Controlled non-root, workspace-aware developer shell (`help`, `ls`, `pwd`, `stat`, `inspect`, `hash`, `hex`, `strings`, `unzip-list`, `df`, `uname`, `echo`, `history`, `about`, `clear`). Explicitly blocks privileged/destructive commands (`su`, `sudo`, `dd`, `fastboot`, `flash`, `rm`, etc.). |
-| **ROMWorkspace** | `AVAILABLE` | Create, rename, edit notes, unlink, import files, browse via integrated SAF File Manager, and export workspace JSON metadata. |
+| **BootForge** | `AVAILABLE` (`INSPECT_ONLY` for AVB) | `boot`/`init_boot`/`recovery` (`v0–v4`) & `vendor_boot` (`v3–v4`, fragment table + `bootconfig`); CPIO (`070701`/`070702`, `GZIP`, `LZ4 Legacy/Framed`, `XZ`, `BZIP2`, `ZSTD`, Raw) browse/unpack/edit/repack; Kernel `Image`/`zImage` inspect; AVB 2.0 `AVBf`/`AVB0` inspection; verified aligned repack. Modifying signed images invalidates AVB signatures. |
+| **ImageForge + General Image Unpacker** | `AVAILABLE` / `INSPECT_ONLY` / `PARTIAL` | EXT2/3/4 raw & sparse unpack (`forgix_fs_metadata.json`, POSIX + UID/GID + symlinks + SELinux) & verified EXT4 repack, strict `boot.img` → BootForge guard, Sparse ↔ Raw streaming, `.new.dat.br` + `transfer.list` v1–4 full-OTA IMG reconstruction, picture preview, and read-only `EROFS`/`F2FS`/`SquashFS` header inspection. |
+| **PayloadForge** | `PARTIAL` | CrAU `payload.bin` protobuf manifest decode, manifest diff, Markdown report, full-OTA extraction (`REPLACE`, `REPLACE_BZ`, `REPLACE_XZ`, `REPLACE_ZSTD`, `ZERO`, `DISCARD`), and `SOURCE_COPY` (with supplied base `.img`) + SHA-256 verification. Binary deltas (`BSDIFF`/`PUFFDIFF`) reported as unsupported. |
+| **PartitionForge** | `AVAILABLE` | `super.img` LibLP v10.x geometry/group/quota inspection, logical partition extraction, and **verified raw/sparse `super.img` replacement & reconstruction** (enforcing group `maximum_size`). Offline images only. |
+| **FirmwareForge** | `AVAILABLE` (`INSPECT_ONLY` ELF/MBN) | DTB FDT tree inspection, property editing + canonical v17 rebuild/verify, DTB diff, DTBO entry `.dtb` extraction, plus read-only ELF32/64, Qualcomm MBN, and paginated Hex Viewer. |
+| **ArchiveForge** | `AVAILABLE` (`PARTIAL` Creation) | Browse/preview/extract `ZIP`, `TAR`, `TAR.GZ`, `TAR.XZ`, `TAR.BZ2`, `TAR.ZST`, `GZIP`, `XZ`, `BZIP2`, `Brotli`, `ZSTD`, `LZ4`, `7Z`; encrypted ZIP/7Z detection; **create verified `ZIP`, `TAR`, `TAR.GZ`, `TAR.XZ`, `TAR.BZ2`, `TAR.ZST`** (`7Z` creation unsupported). |
+| **DroidDoctor** | `AVAILABLE` | Streaming ROM ZIP & SAF folder diagnostics (Zip-Slip, duplicates, long paths, symlinks, `build.prop`, `boot.img`, `payload.bin`, AVB, SHA-256) with Location/Evidence/Suggestion Markdown export. Static checks never guarantee flashing safety. |
+| **DroidTerminal** | `AVAILABLE` | Non-root controlled shell (`help`, `man`, `ls`, `pwd`, `stat`, `inspect`, `boot`, `dtb`, `elf`, `prop`, `cat`, `head`, `grep`, `cmp`, `hash`, `hex`, `strings`, `unzip-list`, `df`, `uname`, `history`, `clear`). Explicitly blocks privileged/flash commands. |
+| **ROMWorkspace & Porting Studio** | `AVAILABLE` (`PARTIAL` ROM Modifier) | SAF project workspaces + **ROM Modifier** (`build.prop` editor + verified recovery/raw ROM ZIP rebuild) + **Source vs Target Porting Compatibility Analyzer** (`build.prop`, SoC, ABI, SDK/VNDK, kernel, fstab encryption, SELinux, VINTF HALs, `.ko`/firmware blobs) with explicit non-guarantee disclaimer. |
 
 ### Core Application Features
 - **Material 3 Theme & Motion Engine**: Dark obsidian + XNEON Orange default, Light/Dark/System, 5 accent palettes, Dynamic Color (API 31+), Compact/Comfortable density, reduced-motion toggle, 180 ms anchor-color interpolation, GPU-composited press feedback, and `OnFrameMetricsAvailableListener` 60/90/120 Hz frame diagnostics in Help Center.

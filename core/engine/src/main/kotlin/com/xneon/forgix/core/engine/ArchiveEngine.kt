@@ -8,18 +8,24 @@ import com.xneon.forgix.core.model.ArchiveMetadata
 import com.xneon.forgix.core.model.ArchiveSecurityPolicy
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.apache.commons.compress.PasswordRequiredException
 import org.apache.commons.compress.archivers.ArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
 import org.apache.commons.compress.compressors.lz4.FramedLZ4CompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
 import org.apache.commons.compress.compressors.zstandard.ZstdCompressorInputStream
+import org.apache.commons.compress.compressors.zstandard.ZstdCompressorOutputStream
 import org.brotli.dec.BrotliInputStream
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -513,6 +519,109 @@ object ArchiveEngine {
     }
 
     /**
+     * Creates an archive in ZIP, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, or TAR.ZST format with SHA-256 verification.
+     */
+    suspend fun createArchive(
+        outputName: String,
+        format: ArchiveFormat,
+        outputStream: OutputStream,
+        compressionLevel: Int,
+        sources: List<Pair<String, () -> InputStream>>,
+        knownSizes: Map<String, Long> = emptyMap(),
+        tempDir: File? = null,
+        onProgress: suspend (bytesProcessed: Long, currentEntry: String) -> Unit = { _, _ -> }
+    ): ArchiveCreationResult {
+        if (format == ArchiveFormat.ZIP) {
+            return createZip(outputName, outputStream, compressionLevel, sources, onProgress)
+        }
+        if (format !in setOf(ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_XZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_ZST)) {
+            throw IOException("Archive creation is not supported for ${format.displayName}.")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val counting = CountingOutputStream(DigestOutputStream(outputStream, digest))
+        val compressorOut: OutputStream = when (format) {
+            ArchiveFormat.TAR -> counting
+            ArchiveFormat.TAR_GZ -> GzipCompressorOutputStream(counting)
+            ArchiveFormat.TAR_XZ -> XZCompressorOutputStream(counting, compressionLevel.coerceIn(1, 9))
+            ArchiveFormat.TAR_BZ2 -> BZip2CompressorOutputStream(counting)
+            ArchiveFormat.TAR_ZST -> ZstdCompressorOutputStream(counting, compressionLevel.coerceIn(1, 19))
+            else -> counting
+        }
+        var totalInput = 0L
+        var entriesWritten = 0
+        val usedNames = mutableSetOf<String>()
+        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+
+        TarArchiveOutputStream(compressorOut).use { tos ->
+            tos.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+            tos.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+            for ((rawName, openInput) in sources) {
+                currentCoroutineContext().ensureActive()
+                val safeName = sanitizeEntryPath(rawName)
+                    .getOrElse { sanitizeEntryPath(rawName.substringAfterLast('/')).getOrDefault("file") }
+                    .trimEnd('/')
+                val uniqueName = ensureUniqueZipName(safeName, usedNames)
+                usedNames += uniqueName
+
+                val explicitSize = knownSizes[rawName]?.takeIf { it >= 0L }
+                var tempStage: File? = null
+                val entrySize: Long
+                val readerOpener: () -> InputStream
+                if (explicitSize != null) {
+                    entrySize = explicitSize
+                    readerOpener = openInput
+                } else {
+                    tempStage = File.createTempFile("tar_stage_", ".tmp", tempDir)
+                    var counted = 0L
+                    openInput().use { inp ->
+                        tempStage.outputStream().use { tfOut ->
+                            while (true) {
+                                val r = inp.read(buffer)
+                                if (r <= 0) break
+                                tfOut.write(buffer, 0, r)
+                                counted += r
+                            }
+                        }
+                    }
+                    entrySize = counted
+                    readerOpener = { tempStage.inputStream() }
+                }
+
+                try {
+                    val tarEntry = TarArchiveEntry(uniqueName)
+                    tarEntry.size = entrySize
+                    tarEntry.mode = 0b110_100_100 // 0644
+                    tos.putArchiveEntry(tarEntry)
+                    readerOpener().use { inp ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val r = inp.read(buffer)
+                            if (r <= 0) break
+                            tos.write(buffer, 0, r)
+                            totalInput += r
+                            onProgress(totalInput, uniqueName)
+                        }
+                    }
+                    tos.closeArchiveEntry()
+                    entriesWritten++
+                } finally {
+                    tempStage?.delete()
+                }
+            }
+            tos.finish()
+        }
+
+        val sha = digest.digest().joinToString("") { String.format(Locale.US, "%02x", it.toInt() and 0xFF) }
+        return ArchiveCreationResult(
+            outputName = outputName,
+            entriesWritten = entriesWritten,
+            totalInputBytes = totalInput,
+            outputSizeBytes = counting.bytesWritten,
+            sha256 = sha
+        )
+    }
+
+    /**
      * Streams multiple inputs into a new ZIP archive, returning exact SHA-256 and output size.
      */
     suspend fun createZip(
@@ -581,40 +690,44 @@ object ArchiveEngine {
         var count = 0
         var truncated = false
 
-        SevenZFile.builder().setFile(file).get().use { sevenZ ->
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val entry = sevenZ.nextEntry ?: break
-                count++
-                val safeResult = sanitizeEntryPath(entry.name)
-                val isSuspicious = safeResult.isFailure
-                if (isSuspicious) suspicious++
-                val uncompressed = entry.size.coerceAtLeast(0L)
-                totalUncompressed += uncompressed
-                val warning = safeResult.exceptionOrNull()?.message
-                val path = safeResult.getOrDefault(entry.name)
-                if (entries.size < MAX_LISTING_ENTRIES) {
-                    entries += ArchiveEntryInfo(
-                        path = path,
-                        isDirectory = entry.isDirectory,
-                        uncompressedSize = uncompressed,
-                        compressedSize = -1L,
-                        lastModifiedMillis = if (entry.hasLastModifiedDate) entry.lastModifiedDate.time else 0L,
-                        compressionMethod = "7z",
-                        isSuspicious = isSuspicious,
-                        warning = warning,
-                        isNestedArchiveCandidate = !entry.isDirectory &&
-                            path.substringAfterLast('.', "").lowercase(Locale.US) in nestedArchiveExtensions
-                    )
-                } else {
-                    truncated = true
-                }
-                if (count > policy.maxEntryCount) {
-                    warnings += "Archive exceeds safety entry limit (${policy.maxEntryCount})."
-                    truncated = true
-                    break
+        try {
+            SevenZFile.builder().setFile(file).get().use { sevenZ ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val entry = sevenZ.nextEntry ?: break
+                    count++
+                    val safeResult = sanitizeEntryPath(entry.name)
+                    val isSuspicious = safeResult.isFailure
+                    if (isSuspicious) suspicious++
+                    val uncompressed = entry.size.coerceAtLeast(0L)
+                    totalUncompressed += uncompressed
+                    val warning = safeResult.exceptionOrNull()?.message
+                    val path = safeResult.getOrDefault(entry.name)
+                    if (entries.size < MAX_LISTING_ENTRIES) {
+                        entries += ArchiveEntryInfo(
+                            path = path,
+                            isDirectory = entry.isDirectory,
+                            uncompressedSize = uncompressed,
+                            compressedSize = -1L,
+                            lastModifiedMillis = if (entry.hasLastModifiedDate) entry.lastModifiedDate.time else 0L,
+                            compressionMethod = "7z",
+                            isSuspicious = isSuspicious,
+                            warning = warning,
+                            isNestedArchiveCandidate = !entry.isDirectory &&
+                                path.substringAfterLast('.', "").lowercase(Locale.US) in nestedArchiveExtensions
+                        )
+                    } else {
+                        truncated = true
+                    }
+                    if (count > policy.maxEntryCount) {
+                        warnings += "Archive exceeds safety entry limit (${policy.maxEntryCount})."
+                        truncated = true
+                        break
+                    }
                 }
             }
+        } catch (_: PasswordRequiredException) {
+            warnings += "Password-protected / encrypted 7Z archive detected (password extraction is not supported)."
         }
 
         if (suspicious > 0) warnings += "$suspicious entry(ies) flagged as suspicious."
@@ -741,6 +854,9 @@ object ArchiveEngine {
 
         val warnings = mutableListOf<String>()
         var suspicious = false
+        if (entry is ZipArchiveEntry && entry.generalPurposeBit?.usesEncryption() == true) {
+            warnings += "Password-protected / encrypted entry (encrypted extraction unsupported)."
+        }
         if (safeResult.isFailure) {
             suspicious = true
             warnings += (safeResult.exceptionOrNull()?.message ?: "Unsafe path")

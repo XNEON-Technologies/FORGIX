@@ -1,6 +1,7 @@
 package com.xneon.forgix.ui.screens
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,23 +20,32 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xneon.forgix.ForgixContainer
@@ -50,6 +60,7 @@ import com.xneon.forgix.core.designsystem.ForgixModuleTopBar
 import com.xneon.forgix.core.designsystem.ForgixSectionHeader
 import com.xneon.forgix.core.designsystem.ForgixStatusPill
 import com.xneon.forgix.core.designsystem.ForgixThemeTokens
+import com.xneon.forgix.core.engine.FirmwareDtbEditor
 import com.xneon.forgix.core.engine.FirmwareParsers
 import com.xneon.forgix.core.engine.Formatters
 import com.xneon.forgix.core.model.DtbReport
@@ -57,6 +68,7 @@ import com.xneon.forgix.core.model.DtboReport
 import com.xneon.forgix.core.model.ElfReport
 import com.xneon.forgix.core.model.MbnReport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private sealed interface FirmwareAnalysis {
@@ -74,15 +86,92 @@ fun FirmwareForgeScreen(
     onBack: () -> Unit,
     onOpenHexViewer: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val spacing = ForgixThemeTokens.spacing
     var activeUri by remember(initialUri) { mutableStateOf(initialUri) }
     var loadNonce by remember { mutableIntStateOf(0) }
     var fileName by remember { mutableStateOf("FirmwareForge") }
     var fileSize by remember { mutableStateOf(0L) }
+    var rawDtbBytes by remember { mutableStateOf<ByteArray?>(null) }
     var analysis by remember { mutableStateOf<FirmwareAnalysis?>(null) }
+    var dtbCompareText by remember { mutableStateOf<String?>(null) }
+    var editNodePath by remember { mutableStateOf("/") }
+    var editPropName by remember { mutableStateOf("") }
+    var editPropValue by remember { mutableStateOf("") }
+    var showDtbEditDialog by remember { mutableStateOf(false) }
+    var pendingDtboEntryIdx by remember { mutableStateOf<Int?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    val dtbCompareLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val primaryBytes = rawDtbBytes ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.fileRepository.persistDocumentPermission(uri)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val (otherName, _) = container.fileRepository.queryBasicMeta(uri)
+                    val (otherBytes, _) = container.fileRepository.openInputStream(uri).use { FirmwareParsers.readBoundedSample(it) }
+                    FirmwareDtbEditor.compareDtbs(fileName, primaryBytes, otherName, otherBytes)
+                }
+            }.onSuccess { dtbCompareText = it }
+                .onFailure { Toast.makeText(context, "Compare failed: ${it.message}", Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    val saveEditedDtbLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destUri ->
+        val orig = rawDtbBytes ?: return@rememberLauncherForActivityResult
+        if (destUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val tree = FirmwareDtbEditor.parseTree(orig)
+                    val u32Val = if (editPropValue.startsWith("0x")) editPropValue.substring(2).toLongOrNull(16) else null
+                    val changed = if (u32Val != null) {
+                        FirmwareDtbEditor.setU32Property(tree, editNodePath, editPropName, u32Val)
+                    } else {
+                        FirmwareDtbEditor.setStringProperty(tree, editNodePath, editPropName, editPropValue)
+                    }
+                    if (!changed) throw IllegalArgumentException("Node path \"$editNodePath\" not found in DTB.")
+                    val rebuilt = FirmwareDtbEditor.serializeAndVerifyDtb(tree)
+                    container.fileRepository.openOutputStream(destUri).use { it.write(rebuilt) }
+                    rebuilt.size
+                }
+            }.onSuccess { sz ->
+                showDtbEditDialog = false
+                Toast.makeText(context, "Verified DTB saved (${Formatters.formatBytes(sz.toLong())}).", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "DTB rebuild failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val saveDtboEntryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destUri ->
+        val idx = pendingDtboEntryIdx ?: return@rememberLauncherForActivityResult
+        val srcStr = activeUri ?: return@rememberLauncherForActivityResult
+        pendingDtboEntryIdx = null
+        if (destUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val tmp = container.fileRepository.stageUriToTempFile(Uri.parse(srcStr), container.systemInfo.tempWorkspaceDir(), "dtbo_")
+                    try {
+                        val dtbBytes = FirmwareDtbEditor.extractDtboEntry(tmp, idx)
+                        container.fileRepository.openOutputStream(destUri).use { it.write(dtbBytes) }
+                        dtbBytes.size
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+            }.onSuccess { sz ->
+                Toast.makeText(context, "Extracted DTBO #$idx (${Formatters.formatBytes(sz.toLong())}).", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "Extract failed: ${err.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -115,6 +204,8 @@ fun FirmwareForgeScreen(
                 val (bytes, trunc) = container.fileRepository.openInputStream(uri).use { stream ->
                     FirmwareParsers.readBoundedSample(stream)
                 }
+                rawDtbBytes = if (bytes.size >= 4 && bytes[0] == 0xD0.toByte() && bytes[1] == 0x0D.toByte() && bytes[2] == 0xFE.toByte() && bytes[3] == 0xED.toByte()) bytes else null
+                dtbCompareText = null
                 val result = when {
                     bytes.size >= 4 && bytes[0] == 0xD0.toByte() && bytes[1] == 0x0D.toByte() && bytes[2] == 0xFE.toByte() && bytes[3] == 0xED.toByte() ->
                         FirmwareAnalysis.Dtb(FirmwareParsers.parseDtb(bytes, size), trunc)
@@ -177,7 +268,7 @@ fun FirmwareForgeScreen(
                         }
                     )
                 ),
-                capabilityNote = "Read-only bounded 16 MiB parser • Repacking DTB/DTBO/ELF/MBN not supported"
+                capabilityNote = "DTB property editing, rebuild/verify, DTB diff & DTBO extraction • ELF/MBN read-only"
             )
         }
 
@@ -205,17 +296,82 @@ fun FirmwareForgeScreen(
                         onActionClick = { onOpenHexViewer(activeUri!!) }
                     )
                 }
-                is FirmwareAnalysis.Dtb -> DtbReportView(res.report, selectedTab) { selectedTab = it }
-                is FirmwareAnalysis.Dtbo -> DtboReportView(res.report)
+                is FirmwareAnalysis.Dtb -> DtbReportView(
+                    report = res.report,
+                    tab = selectedTab,
+                    compareText = dtbCompareText,
+                    onTab = { selectedTab = it },
+                    onEditProperty = { nodePath, propName ->
+                        editNodePath = nodePath
+                        editPropName = propName
+                        showDtbEditDialog = true
+                    },
+                    onCompareDtb = { dtbCompareLauncher.launch(arrayOf("*/*")) }
+                )
+                is FirmwareAnalysis.Dtbo -> DtboReportView(
+                    report = res.report,
+                    onExtractEntry = { idx ->
+                        pendingDtboEntryIdx = idx
+                        saveDtboEntryLauncher.launch("dtbo_entry_$idx.dtb")
+                    }
+                )
                 is FirmwareAnalysis.Elf -> ElfReportView(res.report, selectedTab) { selectedTab = it }
                 is FirmwareAnalysis.Mbn -> MbnReportView(res.report, selectedTab) { selectedTab = it }
             }
         }
     }
+
+    if (showDtbEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showDtbEditDialog = false },
+            title = { Text("Edit DTB Property & Rebuild") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editNodePath,
+                        onValueChange = { editNodePath = it },
+                        label = { Text("Node path (e.g. / or /chosen)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editPropName,
+                        onValueChange = { editPropName = it },
+                        label = { Text("Property name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editPropValue,
+                        onValueChange = { editPropValue = it },
+                        label = { Text("Value (text or 0x... hex u32)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = editPropName.isNotBlank(),
+                    onClick = { saveEditedDtbLauncher.launch("${fileName.substringBeforeLast('.')}_edited.dtb") }
+                ) { Text("Verify & Save .dtb") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDtbEditDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
-private fun DtbReportView(report: DtbReport, tab: Int, onTab: (Int) -> Unit) {
+private fun DtbReportView(
+    report: DtbReport,
+    tab: Int,
+    compareText: String?,
+    onTab: (Int) -> Unit,
+    onEditProperty: (String, String) -> Unit,
+    onCompareDtb: () -> Unit
+) {
     val spacing = ForgixThemeTokens.spacing
     val sem = ForgixThemeTokens.semantic
     TabRow(selectedTabIndex = tab.coerceIn(0, 2)) {
@@ -248,6 +404,25 @@ private fun DtbReportView(report: DtbReport, tab: Int, onTab: (Int) -> Unit) {
                         Text("Tree output truncated at safety cap.", style = MaterialTheme.typography.bodySmall, color = sem.warning)
                     }
                     WarningsBlock(report.warnings)
+                    if (report.valid) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onCompareDtb, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Compare DTB")
+                            }
+                            OutlinedButton(onClick = { onEditProperty("/", "model") }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Edit & Rebuild")
+                            }
+                        }
+                    }
+                    compareText?.let { diff ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(diff.take(2000), style = MaterialTheme.typography.bodySmall.copy(fontFamily = ForgixThemeTokens.monoFamily))
+                    }
                 }
             }
             1 -> items(report.nodes) { node ->
@@ -257,7 +432,7 @@ private fun DtbReportView(report: DtbReport, tab: Int, onTab: (Int) -> Unit) {
                 }
             }
             2 -> items(report.properties) { prop ->
-                ForgixCard {
+                ForgixCard(onClick = { onEditProperty(prop.nodePath, prop.name) }) {
                     Text(prop.nodePath, style = MaterialTheme.typography.labelSmall.copy(fontFamily = ForgixThemeTokens.monoFamily), color = MaterialTheme.colorScheme.primary)
                     Text("${prop.name} (${prop.lengthBytes} B)", style = MaterialTheme.typography.titleSmall)
                     Text(prop.previewValue, style = MaterialTheme.typography.bodySmall.copy(fontFamily = ForgixThemeTokens.monoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -268,7 +443,7 @@ private fun DtbReportView(report: DtbReport, tab: Int, onTab: (Int) -> Unit) {
 }
 
 @Composable
-private fun DtboReportView(report: DtboReport) {
+private fun DtboReportView(report: DtboReport, onExtractEntry: (Int) -> Unit) {
     val spacing = ForgixThemeTokens.spacing
     val sem = ForgixThemeTokens.semantic
     LazyColumn(
@@ -307,6 +482,12 @@ private fun DtboReportView(report: DtboReport) {
                 ForgixMetricRow("Offset / Size", "0x${e.dtOffset.toString(16)} / ${Formatters.formatBytes(e.dtSize)}", monospaceValue = true)
                 ForgixMetricRow("ID / Rev", "0x${e.id.toString(16)} / 0x${e.rev.toString(16)}", monospaceValue = true)
                 ForgixMetricRow("Custom[0..3]", e.customFields.joinToString(", ") { "0x${it.toString(16)}" }, monospaceValue = true)
+                if (e.withinBounds && e.hasValidFdtMagic) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(onClick = { onExtractEntry(e.index) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Extract Entry #${e.index} (.dtb)")
+                    }
+                }
             }
         }
     }

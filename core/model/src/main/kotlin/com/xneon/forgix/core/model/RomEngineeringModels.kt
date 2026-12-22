@@ -145,7 +145,8 @@ data class PayloadOperationInfo(
     val type: PayloadOpType,
     val dataOffset: Long,
     val dataLength: Long,
-    val dstExtents: List<PayloadExtent>
+    val dstExtents: List<PayloadExtent>,
+    val srcExtents: List<PayloadExtent> = emptyList()
 )
 
 data class PayloadPartitionInfo(
@@ -154,7 +155,10 @@ data class PayloadPartitionInfo(
     val expectedSha256Hex: String?,
     val operations: List<PayloadOperationInfo>,
     val fullySupportedForExtract: Boolean,
-    val unsupportedOpsSummary: String?
+    val unsupportedOpsSummary: String?,
+    val oldSizeBytes: Long? = null,
+    val oldSha256Hex: String? = null,
+    val supportsWithSourceCopy: Boolean = false
 )
 
 data class PayloadManifestReport(
@@ -342,4 +346,212 @@ data class GeneralImageInspection(
     val extReport: ExtImageReport? = null,
     val readOnlyFsDetails: List<HeaderField> = emptyList(),
     val notes: List<String> = emptyList()
+)
+
+enum class RamdiskCompression(val label: String) {
+    RAW_CPIO("Uncompressed CPIO"),
+    GZIP("GZIP (.gz)"),
+    LZ4_LEGACY("LZ4 Legacy (0x184C2102)"),
+    LZ4_FRAMED("LZ4 Framed"),
+    XZ("XZ"),
+    BZIP2("BZIP2"),
+    ZSTD("Zstandard"),
+    UNKNOWN("Unknown / Compressed")
+}
+
+data class CpioEntryInfo(
+    val path: String,
+    val modeHex: String,
+    val modeOctal: String,
+    val uid: Long,
+    val gid: Long,
+    val fileSize: Long,
+    val mtime: Long,
+    val isDirectory: Boolean,
+    val isSymlink: Boolean,
+    val symlinkTarget: String? = null,
+    val inodeNum: Long = 0L
+)
+
+data class CpioInspectionReport(
+    val valid: Boolean,
+    val compression: RamdiskCompression,
+    val cpioVariant: String,
+    val trailerValid: Boolean,
+    val entryCount: Int,
+    val directoryCount: Int,
+    val regularFileCount: Int,
+    val symlinkCount: Int,
+    val totalPayloadBytes: Long,
+    val entries: List<CpioEntryInfo>,
+    val truncatedListing: Boolean = false,
+    val warnings: List<String> = emptyList()
+)
+
+data class CpioRepackResult(
+    val compression: RamdiskCompression,
+    val cpioVariant: String,
+    val entriesWritten: Int,
+    val outputSizeBytes: Long,
+    val verifiedTrailer: Boolean,
+    val sha256: String,
+    val warnings: List<String> = emptyList()
+)
+
+data class KernelImageReport(
+    val detectedFormat: String,
+    val compression: RamdiskCompression,
+    val architectureHint: String,
+    val kernelReleaseString: String?,
+    val compilerBanner: String?,
+    val textOffsetHex: String?,
+    val declaredImageSizeBytes: Long?,
+    val appendedDtbOffset: Long?,
+    val warnings: List<String> = emptyList()
+)
+
+data class AvbDescriptorInfo(
+    val tag: String,
+    val summary: String
+)
+
+data class AvbReport(
+    val hasAvbFooter: Boolean,
+    val hasVbmetaHeader: Boolean,
+    val footerVersion: String? = null,
+    val originalImageSize: Long? = null,
+    val vbmetaVersion: String? = null,
+    val algorithmName: String? = null,
+    val rollbackIndex: Long? = null,
+    val flags: Long? = null,
+    val releaseString: String? = null,
+    val descriptors: List<AvbDescriptorInfo> = emptyList(),
+    val modificationNote: String,
+    val warnings: List<String> = emptyList()
+)
+
+data class VendorRamdiskFragmentInfo(
+    val index: Int,
+    val name: String,
+    val typeLabel: String,
+    val offsetBytes: Long,
+    val sizeBytes: Long,
+    val boardIdsHex: String
+)
+
+data class BootMetadataDiff(
+    val field: String,
+    val originalValue: String,
+    val modifiedValue: String,
+    val changed: Boolean
+)
+
+data class VintfHalDeclaration(
+    val name: String,
+    val versions: List<String>,
+    val transport: String
+)
+
+data class FstabEntryInfo(
+    val device: String,
+    val mountPoint: String,
+    val fsType: String,
+    val flags: String
+)
+
+data class RomDeviceProfile(
+    val label: String,
+    val sourceKind: String,
+    val model: String? = null,
+    val deviceCodename: String? = null,
+    val brand: String? = null,
+    val socPlatform: String? = null,
+    val hardware: String? = null,
+    val abiList: List<String> = emptyList(),
+    val androidVersion: String? = null,
+    val sdkLevel: Int? = null,
+    val vndkVersion: String? = null,
+    val fingerprint: String? = null,
+    val isDynamicPartitions: Boolean? = null,
+    val isAbDevice: Boolean? = null,
+    val kernelVersion: String? = null,
+    val bootHeaderVariant: String? = null,
+    val bootPageSize: Long? = null,
+    val detectedPartitions: List<String> = emptyList(),
+    val dynamicGroups: List<String> = emptyList(),
+    val dtbCompatibleStrings: List<String> = emptyList(),
+    val dtboEntryCount: Int? = null,
+    val fstabEntries: List<FstabEntryInfo> = emptyList(),
+    val encryptionFlags: List<String> = emptyList(),
+    val initScriptImports: List<String> = emptyList(),
+    val ueventdRuleCount: Int = 0,
+    val selinuxFileContextsCount: Int = 0,
+    val selinuxPropContextsCount: Int = 0,
+    val selinuxServiceContextsCount: Int = 0,
+    val vintfHals: List<VintfHalDeclaration> = emptyList(),
+    val kernelModules: List<String> = emptyList(),
+    val firmwareFiles: List<String> = emptyList(),
+    val overlayPackages: List<String> = emptyList(),
+    val subsystemHints: Map<String, String> = emptyMap(),
+    val boardConfigHints: Map<String, String> = emptyMap(),
+    val buildProperties: Map<String, String> = emptyMap()
+)
+
+data class RomInspectionReport(
+    val fileName: String,
+    val totalSizeBytes: Long,
+    val installerType: String,
+    val editableWorkflowNote: String,
+    val supportsDirectZipRebuild: Boolean,
+    val partitionsDetected: List<String>,
+    val bootImageVariant: String?,
+    val hasPayloadBin: Boolean,
+    val hasSuperImg: Boolean,
+    val hasDatBr: Boolean,
+    val hasUpdaterScript: Boolean,
+    val updaterScriptPreview: String?,
+    val otaMetadata: Map<String, String>,
+    val profile: RomDeviceProfile,
+    val warnings: List<String>
+)
+
+data class RomRebuildResult(
+    val outputName: String,
+    val outputSizeBytes: Long,
+    val entriesWritten: Int,
+    val replacedCount: Int,
+    val addedCount: Int,
+    val removedCount: Int,
+    val verifiedOk: Boolean,
+    val sha256: String,
+    val warnings: List<String>
+)
+
+enum class PortingFindingStatus(val label: String) {
+    COMPATIBLE("Compatible"),
+    POTENTIAL_CONFLICT("Potential Conflict"),
+    MISSING_DEPENDENCY("Missing Dependency"),
+    UNSUPPORTED_COMPONENT("Unsupported"),
+    MANUAL_INVESTIGATION("Manual Investigation")
+}
+
+data class PortingComparisonFinding(
+    val category: String,
+    val status: PortingFindingStatus,
+    val sourceValue: String,
+    val targetValue: String,
+    val summary: String,
+    val actionRequired: String
+)
+
+data class PortingAnalysisReport(
+    val sourceLabel: String,
+    val targetLabel: String,
+    val overallRisk: String,
+    val disclaimer: String,
+    val compatibleCount: Int,
+    val conflictCount: Int,
+    val missingCount: Int,
+    val manualCount: Int,
+    val findings: List<PortingComparisonFinding>
 )

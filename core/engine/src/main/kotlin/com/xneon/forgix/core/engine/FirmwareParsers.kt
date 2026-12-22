@@ -598,6 +598,8 @@ object FirmwareParsers {
 
     private fun align4(value: Int): Int = (value + 3) and 3.inv()
 
+    fun formatPropertyPreviewPublic(bytes: ByteArray): String = formatPropertyPreview(bytes, bytes.size)
+
     private fun formatPropertyPreview(bytes: ByteArray, fullLen: Int): String {
         if (fullLen == 0) return "<flag>"
         if (bytes.isEmpty()) return ""
